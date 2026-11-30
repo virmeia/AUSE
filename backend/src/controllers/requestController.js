@@ -181,14 +181,36 @@ const updateRequestStatus = async (req, res) => {
   }
 
   try {
-    const [existing] = await pool.query('SELECT * FROM repair_requests WHERE request_id = ?', [
-      req.params.id,
-    ]);
+    const [existing] = await pool.query(
+      'SELECT * FROM repair_requests WHERE request_id = ?',
+      [req.params.id]
+    );
     if (existing.length === 0) {
       return res.status(404).json({ message: 'Repair request not found.' });
     }
 
     const ticket = existing[0];
+
+    // Lock 'Completed' until full payment is recorded in payments table
+    if (status === 'Completed') {
+      const [[billing]] = await pool.query(
+        `SELECT r.estimated_cost, p.payment_id, p.total_amount, p.amount_paid, p.balance
+         FROM repair_requests r
+         LEFT JOIN payments p ON p.request_id = r.request_id
+         WHERE r.request_id = ?`,
+        [req.params.id]
+      );
+
+      const balanceDue = billing?.payment_id
+        ? Number(billing.balance || 0)
+        : Number(billing?.estimated_cost || 0);
+
+      if (!billing?.payment_id || Number(billing.total_amount || 0) <= 0 || balanceDue > 0) {
+        return res.status(400).json({
+          message: `Cannot mark Ticket #${req.params.id} as Completed while ₱${balanceDue.toLocaleString('en-PH', { minimumFractionDigits: 2 })} remains unpaid. Record full payment first.`,
+        });
+      }
+    }
 
     await pool.query(
       `UPDATE repair_requests

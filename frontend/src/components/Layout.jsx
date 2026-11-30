@@ -18,16 +18,21 @@ import {
   ChevronDown,
   UserCog,
   KeyRound,
-  RefreshCw,
   PanelLeftClose,
   PanelLeftOpen,
+  UserCheck,
+  Eye,
+  EyeOff,
+  Check,
+  ShieldCheck,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import auseLogo from '../assets/ause-logo.png';
 
 const Layout = ({ children }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -43,6 +48,29 @@ const Layout = ({ children }) => {
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [newInquiriesCount, setNewInquiriesCount] = useState(0);
+
+  // Account & Password Modals
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+
+  const [accountForm, setAccountForm] = useState({
+    full_name: '',
+    phone_number: '',
+    default_address: '',
+  });
+  const [savingAccount, setSavingAccount] = useState(false);
+
+  const [pwdForm, setPwdForm] = useState({
+    current_password: '',
+    new_password: '',
+    confirm_password: '',
+  });
+  const [showPwd, setShowPwd] = useState({
+    current: false,
+    next: false,
+    confirm: false,
+  });
+  const [savingPwd, setSavingPwd] = useState(false);
 
   const toggleSidebarCollapse = () => {
     setSidebarCollapsed((prev) => {
@@ -67,8 +95,9 @@ const Layout = ({ children }) => {
           { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
           { name: 'Repair Requests', path: '/admin/requests', icon: Wrench },
           { name: 'Payments & Billing', path: '/admin/payments', icon: CreditCard },
-          { name: 'Customers', path: '/admin/customers', icon: Users },
           { name: 'Inquiries', path: '/admin/inquiries', icon: Mail },
+          { name: 'Technicians', path: '/admin/technicians', icon: UserCheck },
+          { name: 'Customers', path: '/admin/customers', icon: Users },
           { name: 'Export Reports', path: '/admin/reports', icon: FileSpreadsheet },
           { name: 'Activity Logs', path: '/admin/activity-logs', icon: History },
           { name: 'System Contract', path: '/admin/developer-contract', icon: Scale },
@@ -128,6 +157,90 @@ const Layout = ({ children }) => {
   const handleLogout = () => {
     logout();
     navigate('/login');
+  };
+
+  const openManageAccount = () => {
+    setProfileOpen(false);
+    setAccountForm({
+      full_name: user?.full_name || '',
+      phone_number: user?.phone_number || '',
+      default_address: user?.default_address || '',
+    });
+    setAccountModalOpen(true);
+  };
+
+  const handleSaveAccount = async (e) => {
+    e.preventDefault();
+    if (!accountForm.full_name.trim()) {
+      return toast.error('Full name is required.');
+    }
+    setSavingAccount(true);
+    try {
+      const { data } = await api.put('/auth/profile', accountForm);
+      if (typeof updateUser === 'function' && data?.user) {
+        updateUser(data.user);
+      } else {
+        try {
+          const stored = JSON.parse(localStorage.getItem('ause_user') || '{}');
+          localStorage.setItem('ause_user', JSON.stringify({ ...stored, ...data.user }));
+        } catch {
+          // Ignore
+        }
+      }
+      toast.success(data?.message || 'Account updated.');
+      setAccountModalOpen(false);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update account.');
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
+  const openChangePassword = () => {
+    setProfileOpen(false);
+    setPwdForm({ current_password: '', new_password: '', confirm_password: '' });
+    setShowPwd({ current: false, next: false, confirm: false });
+    setPasswordModalOpen(true);
+  };
+
+  // Password Complexity Rules
+  const pwdChecks = {
+    length: pwdForm.new_password.length >= 8,
+    upper: /[A-Z]/.test(pwdForm.new_password),
+    lower: /[a-z]/.test(pwdForm.new_password),
+    number: /\d/.test(pwdForm.new_password),
+    special: /[^A-Za-z0-9]/.test(pwdForm.new_password),
+    different:
+      pwdForm.new_password.length > 0 &&
+      pwdForm.new_password !== pwdForm.current_password,
+    matches:
+      pwdForm.new_password.length > 0 &&
+      pwdForm.new_password === pwdForm.confirm_password,
+  };
+
+  const allPwdValid = Object.values(pwdChecks).every(Boolean);
+
+  const handleSavePassword = async (e) => {
+    e.preventDefault();
+    if (!pwdForm.current_password) {
+      return toast.error('Please enter your current password.');
+    }
+    if (!allPwdValid) {
+      return toast.error('Please meet all password security requirements.');
+    }
+    setSavingPwd(true);
+    try {
+      const { data } = await api.put('/auth/change-password', {
+        current_password: pwdForm.current_password,
+        new_password: pwdForm.new_password,
+      });
+      toast.success(data?.message || 'Password updated successfully.');
+      setPasswordModalOpen(false);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update password.');
+    } finally {
+      setSavingPwd(false);
+    }
   };
 
   const workspaceLabel =
@@ -329,7 +442,7 @@ const Layout = ({ children }) => {
               )}
             </div>
 
-            {/* Profile Dropdown */}
+            {/* Clean Profile Dropdown (Manage Account, Change Password, Log out) */}
             <div ref={profileRef} className="relative">
               <button
                 onClick={() => {
@@ -360,36 +473,26 @@ const Layout = ({ children }) => {
 
               {profileOpen && (
                 <div className="absolute right-0 mt-2.5 w-56 divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
-                  <Link
-                    to={role === 'admin' ? '/admin/customers' : role === 'technician' ? '/technician/jobs' : '/customer/profile'}
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                  <button
+                    type="button"
+                    onClick={openManageAccount}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
                     <UserCog className="h-4 w-4 text-cyan-500" />
                     <span>Manage Account</span>
-                  </Link>
-
-                  <Link
-                    to={role === 'admin' ? '/admin/logs' : role === 'technician' ? '/technician/jobs' : '/customer/profile'}
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                  >
-                    <KeyRound className="h-4 w-4 text-blue-500" />
-                    <span>Change Password</span>
-                  </Link>
-
-                  {role === 'admin' && (
-                    <Link
-                      to="/admin/logs"
-                      onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                    >
-                      <RefreshCw className="h-4 w-4 text-cyan-600" />
-                      <span>Activity Log</span>
-                    </Link>
-                  )}
+                  </button>
 
                   <button
+                    type="button"
+                    onClick={openChangePassword}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <KeyRound className="h-4 w-4 text-blue-600" />
+                    <span>Change Password</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleLogout}
                     className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-rose-50 hover:text-rose-600"
                   >
@@ -404,6 +507,257 @@ const Layout = ({ children }) => {
 
         <main className="flex-1 px-4 py-6 sm:px-8">{children}</main>
       </div>
+
+      {/* ── Modal 1: Manage Account ───────────────────────────────── */}
+      {accountModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600">
+                  <UserCog className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-950">Manage Account</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Update your display name and contact details
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setAccountModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAccount} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Email Address (Read-only)
+                </label>
+                <input
+                  type="email"
+                  disabled
+                  value={user?.email || ''}
+                  className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={accountForm.full_name}
+                  onChange={(e) =>
+                    setAccountForm({ ...accountForm, full_name: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Contact Number
+                </label>
+                <input
+                  type="text"
+                  placeholder="0917 000 0000"
+                  value={accountForm.phone_number}
+                  onChange={(e) =>
+                    setAccountForm({ ...accountForm, phone_number: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Default Address
+                </label>
+                <textarea
+                  rows={2}
+                  value={accountForm.default_address}
+                  onChange={(e) =>
+                    setAccountForm({ ...accountForm, default_address: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAccountModalOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAccount}
+                  className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:opacity-60"
+                >
+                  {savingAccount ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal 2: Secured Change Password ──────────────────────── */}
+      {passwordModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                  <ShieldCheck className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-950">Change Password</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Verify your current password to set a new strong password
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setPasswordModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePassword} className="mt-4 space-y-3.5">
+              {/* Current Password */}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Current Password *
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    type={showPwd.current ? 'text' : 'password'}
+                    required
+                    value={pwdForm.current_password}
+                    onChange={(e) =>
+                      setPwdForm({ ...pwdForm, current_password: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd({ ...showPwd, current: !showPwd.current })}
+                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
+                  >
+                    {showPwd.current ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* New Password */}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  New Password *
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    type={showPwd.next ? 'text' : 'password'}
+                    required
+                    value={pwdForm.new_password}
+                    onChange={(e) =>
+                      setPwdForm({ ...pwdForm, new_password: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd({ ...showPwd, next: !showPwd.next })}
+                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
+                  >
+                    {showPwd.next ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Confirm New Password */}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Confirm New Password *
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    type={showPwd.confirm ? 'text' : 'password'}
+                    required
+                    value={pwdForm.confirm_password}
+                    onChange={(e) =>
+                      setPwdForm({ ...pwdForm, confirm_password: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd({ ...showPwd, confirm: !showPwd.confirm })}
+                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
+                  >
+                    {showPwd.confirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Security Checklist */}
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  Security Requirements
+                </p>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  {[
+                    { ok: pwdChecks.length, label: '8+ characters' },
+                    { ok: pwdChecks.upper, label: '1 uppercase (A-Z)' },
+                    { ok: pwdChecks.lower, label: '1 lowercase (a-z)' },
+                    { ok: pwdChecks.number, label: '1 number (0-9)' },
+                    { ok: pwdChecks.special, label: '1 symbol (!@#$)' },
+                    { ok: pwdChecks.different, label: 'Not current password' },
+                    { ok: pwdChecks.matches, label: 'Passwords match' },
+                  ].map((rule) => (
+                    <div
+                      key={rule.label}
+                      className={`flex items-center gap-1.5 font-semibold ${
+                        rule.ok ? 'text-emerald-600' : 'text-slate-400'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0" />
+                      <span>{rule.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPwd || !allPwdValid}
+                  className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {savingPwd ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

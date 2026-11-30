@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   FileSpreadsheet,
@@ -6,10 +6,16 @@ import {
   CheckCircle2,
   XCircle,
   Eye,
+  CalendarClock,
+  CreditCard,
+  Lock,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
+import StatusBadge from '../../components/StatusBadge';
 import ItemizedQuoteModal from '../../components/ItemizedQuoteModal';
 import TechnicianDispatchModal from '../../components/TechnicianDispatchModal';
+import { PaymentModal } from '../../components/Modals';
 import api from '../../api/axios';
 
 const formatPHP = (amount) =>
@@ -25,7 +31,8 @@ const ManageRequests = () => {
   const [loading, setLoading] = useState(true);
 
   const [quoteTarget, setQuoteTarget] = useState(null);
-  const [dispatchTarget, setDispatchTarget] = useState(null);
+  const [dispatchState, setDispatchState] = useState(null); // { request, isReschedule }
+  const [paymentTarget, setPaymentTarget] = useState(null);
   const [detailTarget, setDetailTarget] = useState(null);
 
   const fetchRequests = async () => {
@@ -35,6 +42,7 @@ const ManageRequests = () => {
       setRequests(Array.isArray(res.data) ? res.data : res.data?.requests || []);
     } catch (err) {
       console.error('Failed to fetch requests:', err);
+      toast.error('Failed to load repair requests.');
     } finally {
       setLoading(false);
     }
@@ -46,24 +54,43 @@ const ManageRequests = () => {
 
   const handleStatusChange = async (id, status) => {
     try {
-      await api.put(`/requests/${id}/status`, { status });
+      const { data } = await api.put(`/requests/${id}/status`, { status });
+      toast.success(data?.message || `Ticket #${id} marked as ${status}.`);
       fetchRequests();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update status.');
+      toast.error(err.response?.data?.message || 'Failed to update status.');
     }
   };
 
-  const filtered = requests.filter((r) => {
-    const matchesStatus = !statusFilter || r.status === statusFilter;
-    const q = search.toLowerCase();
-    const matchesSearch =
-      !q ||
-      String(r.request_id).includes(q) ||
-      (r.customer_name || '').toLowerCase().includes(q) ||
-      (r.appliance_type || '').toLowerCase().includes(q) ||
-      (r.service_address || '').toLowerCase().includes(q);
-    return matchesStatus && matchesSearch;
-  });
+  // Compute payment state per ticket
+  const getBillingInfo = (req) => {
+    const quoted = Number(req.total_amount > 0 ? req.total_amount : req.estimated_cost || 0);
+    const paid = Number(req.amount_paid || 0);
+    const balance =
+      req.balance !== undefined && req.balance !== null
+        ? Number(req.balance)
+        : Math.max(0, quoted - paid);
+
+    const isSettled = quoted > 0 && balance <= 0 && paid >= quoted;
+    const isPartial = paid > 0 && balance > 0;
+
+    return { quoted, paid, balance, isSettled, isPartial };
+  };
+
+  const filtered = useMemo(() => {
+    return requests.filter((r) => {
+      const matchesStatus = !statusFilter || r.status === statusFilter;
+      const q = search.toLowerCase();
+      const matchesSearch =
+        !q ||
+        String(r.request_id).includes(q) ||
+        (r.customer_name || '').toLowerCase().includes(q) ||
+        (r.appliance_type || '').toLowerCase().includes(q) ||
+        (r.service_address || '').toLowerCase().includes(q) ||
+        (r.technician_name || '').toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [requests, statusFilter, search]);
 
   return (
     <Layout>
@@ -71,11 +98,11 @@ const ManageRequests = () => {
         {/* Header & Search Filter Bar */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
               Service Request Queue
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Send itemized quotations, assign field technicians, and track repair progress.
+              Issue repair quotations, dispatch or reschedule technicians, and close settled jobs.
             </p>
           </div>
 
@@ -86,8 +113,8 @@ const ManageRequests = () => {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search ticket, customer, unit..."
-                className="rounded-xl border border-slate-200 bg-white py-2 pr-3.5 pl-9 text-xs text-slate-900 outline-none focus:border-blue-600"
+                placeholder="Search ticket, customer, tech..."
+                className="rounded-xl border border-slate-200 bg-white py-2 pr-3.5 pl-9 text-xs font-medium text-slate-900 outline-none focus:border-blue-600"
               />
             </div>
 
@@ -109,7 +136,7 @@ const ManageRequests = () => {
         </div>
 
         {/* Requests Table Card */}
-        <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+        <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
@@ -118,8 +145,8 @@ const ManageRequests = () => {
                   <th className="px-3 py-3">Customer & Location</th>
                   <th className="px-3 py-3">Appliance</th>
                   <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3">Technician</th>
-                  <th className="px-3 py-3">Quote</th>
+                  <th className="px-3 py-3">Technician & Visit</th>
+                  <th className="px-3 py-3">Quoted Fee</th>
                   <th className="pl-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
@@ -137,107 +164,168 @@ const ManageRequests = () => {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((req) => (
-                    <tr
-                      key={req.request_id}
-                      className="transition-colors hover:bg-slate-50/80"
-                    >
-                      <td className="py-3.5 pr-3 font-extrabold text-slate-950">
-                        #{req.request_id}
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <p className="font-bold text-slate-900">{req.customer_name}</p>
-                        <p className="max-w-50 truncate text-[11px] text-slate-400">
-                          {req.service_address}
-                        </p>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <p className="font-semibold text-slate-800">
-                          {req.appliance_type}
-                        </p>
-                        {req.brand_model && (
-                          <p className="text-[11px] text-slate-400">{req.brand_model}</p>
-                        )}
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <span
-                          className={`inline-flex rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                            req.status === 'Completed'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : req.status === 'Cancelled' || req.status === 'Quote Rejected'
-                                ? 'bg-rose-50 text-rose-600'
-                                : req.status === 'Pending'
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : 'bg-blue-50 text-blue-700'
-                          }`}
-                        >
-                          {req.status}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3.5 text-slate-600">
-                        {req.technician_name ? (
-                          <div>
-                            <p className="font-semibold text-slate-900">
-                              {req.technician_name}
-                            </p>
-                            {req.scheduled_date && (
-                              <p className="text-[10px] text-slate-400">
-                                {new Date(req.scheduled_date).toLocaleDateString()}
+                  filtered.map((req) => {
+                    const billing = getBillingInfo(req);
+                    const isClosed = ['Completed', 'Cancelled'].includes(req.status);
+                    const isAlreadyScheduled = ['Scheduled', 'In Progress'].includes(req.status);
+
+                    return (
+                      <tr
+                        key={req.request_id}
+                        className="transition-colors hover:bg-slate-50/80"
+                      >
+                        <td className="py-3.5 pr-3 font-extrabold text-slate-950">
+                          #{req.request_id}
+                        </td>
+
+                        <td className="px-3 py-3.5">
+                          <p className="font-bold text-slate-900">{req.customer_name}</p>
+                          <p className="max-w-48 truncate text-[11px] text-slate-400">
+                            {req.service_address}
+                          </p>
+                        </td>
+
+                        <td className="px-3 py-3.5">
+                          <p className="font-semibold text-slate-800">
+                            {req.appliance_type}
+                          </p>
+                          {req.brand_model && (
+                            <p className="text-[11px] text-slate-400">{req.brand_model}</p>
+                          )}
+                        </td>
+
+                        <td className="px-3 py-3.5">
+                          <StatusBadge status={req.status} />
+                        </td>
+
+                        <td className="px-3 py-3.5 text-slate-600">
+                          {req.technician_name ? (
+                            <div>
+                              <p className="font-semibold text-slate-900">
+                                {req.technician_name}
                               </p>
+                              {req.scheduled_date && (
+                                <p className="text-[10px] text-slate-400">
+                                  {new Date(req.scheduled_date).toLocaleDateString('en-US', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                  })}
+                                  {req.scheduled_time ? ` • ${req.scheduled_time}` : ''}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Unassigned</span>
+                          )}
+                        </td>
+
+                        {/* Quoted Fee + Payment State Pill */}
+                        <td className="px-3 py-3.5">
+                          {billing.quoted > 0 ? (
+                            <div>
+                              <p className="font-extrabold text-slate-950">
+                                {formatPHP(billing.quoted)}
+                              </p>
+                              <span
+                                className={`mt-0.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                  billing.isSettled
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : billing.isPartial
+                                      ? 'bg-amber-50 text-amber-700'
+                                      : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                {billing.isSettled
+                                  ? 'Paid'
+                                  : billing.isPartial
+                                    ? `Partial (${formatPHP(billing.balance)} due)`
+                                    : 'Unpaid'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* Actions */}
+                        <td className="pl-3 py-3.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => setDetailTarget(req)}
+                              title="View Details"
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+
+                            {!isClosed && (
+                              <>
+                                {/* Quote Button */}
+                                <button
+                                  onClick={() => setQuoteTarget(req)}
+                                  title="Prepare Repair Quotation"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 hover:bg-blue-100"
+                                >
+                                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                                  Quote
+                                </button>
+
+                                {/* Dispatch OR Reschedule Button */}
+                                {isAlreadyScheduled ? (
+                                  <button
+                                    onClick={() =>
+                                      setDispatchState({ request: req, isReschedule: true })
+                                    }
+                                    title="Reschedule Visit or Reassign Technician"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-700 hover:bg-amber-100"
+                                  >
+                                    <CalendarClock className="h-3.5 w-3.5" />
+                                    Reschedule
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() =>
+                                      setDispatchState({ request: req, isReschedule: false })
+                                    }
+                                    title="Assign Technician & Schedule"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-700 hover:bg-sky-100"
+                                  >
+                                    <UserCheck className="h-3.5 w-3.5" />
+                                    Dispatch
+                                  </button>
+                                )}
+
+                                {/* Payment-Locked Completion Control */}
+                                {billing.isSettled ? (
+                                  <button
+                                    onClick={() =>
+                                      handleStatusChange(req.request_id, 'Completed')
+                                    }
+                                    title="Payment settled — Mark Completed"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-2xs hover:bg-emerald-700"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    Complete
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => setPaymentTarget(req)}
+                                    title="Settle full payment before marking Completed"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                                  >
+                                    <Lock className="h-3 w-3 text-amber-600" />
+                                    {billing.quoted > 0
+                                      ? `Settle ${formatPHP(billing.balance)}`
+                                      : 'Awaiting Quote'}
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">Unassigned</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3.5 font-bold text-slate-950">
-                        {req.estimated_cost ? formatPHP(req.estimated_cost) : '—'}
-                      </td>
-                      <td className="pl-3 py-3.5">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => setDetailTarget(req)}
-                            title="View Details"
-                            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </button>
-
-                          {!['Completed', 'Cancelled'].includes(req.status) && (
-                            <>
-                              <button
-                                onClick={() => setQuoteTarget(req)}
-                                title="Build Itemized Quote"
-                                className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 hover:bg-blue-100"
-                              >
-                                <FileSpreadsheet className="h-3.5 w-3.5" />
-                                Quote
-                              </button>
-
-                              <button
-                                onClick={() => setDispatchTarget(req)}
-                                title="Assign Technician"
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
-                              >
-                                <UserCheck className="h-3.5 w-3.5" />
-                                Dispatch
-                              </button>
-
-                              <button
-                                onClick={() =>
-                                  handleStatusChange(req.request_id, 'Completed')
-                                }
-                                title="Mark Completed"
-                                className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600 hover:bg-emerald-100"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -245,7 +333,7 @@ const ManageRequests = () => {
         </div>
       </div>
 
-      {/* Itemized Quotation Modal */}
+      {/* Repair Quotation Modal */}
       {quoteTarget && (
         <ItemizedQuoteModal
           request={quoteTarget}
@@ -254,12 +342,22 @@ const ManageRequests = () => {
         />
       )}
 
-      {/* Technician Dispatch Modal */}
-      {dispatchTarget && (
+      {/* Technician Dispatch / Reschedule Modal */}
+      {dispatchState && (
         <TechnicianDispatchModal
-          request={dispatchTarget}
-          onClose={() => setDispatchTarget(null)}
+          request={dispatchState.request}
+          isReschedule={dispatchState.isReschedule}
+          onClose={() => setDispatchState(null)}
           onAssigned={fetchRequests}
+        />
+      )}
+
+      {/* Record Payment Modal (Opens when clicking "Settle ₱X,XXX") */}
+      {paymentTarget && (
+        <PaymentModal
+          request={paymentTarget}
+          onClose={() => setPaymentTarget(null)}
+          onSuccess={fetchRequests}
         />
       )}
 
@@ -292,6 +390,11 @@ const ManageRequests = () => {
                 <strong className="text-slate-950">Problem Description:</strong>{' '}
                 {detailTarget.problem_description}
               </p>
+              {detailTarget.admin_remarks && (
+                <p className="rounded-xl bg-blue-50 p-3 text-blue-900">
+                  <strong>Admin Remarks:</strong> {detailTarget.admin_remarks}
+                </p>
+              )}
               {detailTarget.technician_notes && (
                 <p className="rounded-xl bg-emerald-50 p-3 text-emerald-800">
                   <strong>Technician Field Notes:</strong>{' '}

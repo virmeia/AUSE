@@ -1,9 +1,8 @@
-// backend/src/controllers/technicianController.js
 const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
+const logActivity = require('../utils/activityLogger');
 const { sendUserEmail } = require('../utils/mailer');
 
-// Helper: Insert an in-app notification matching your notifications schema
 const createNotification = async (userId, requestId, title, message) => {
   try {
     await pool.query(
@@ -15,20 +14,20 @@ const createNotification = async (userId, requestId, title, message) => {
   }
 };
 
-// @desc    Admin lists all technicians & active job counts
+// @desc    Admin lists all technicians & active/completed job counts
 // @route   GET /api/admin/technicians
 // @access  Private (Admin)
 const getAllTechnicians = async (req, res) => {
   try {
     const [techs] = await pool.query(
       `SELECT u.user_id, u.full_name, u.email, u.phone_number, u.specialty, u.is_available,
-              COUNT(r.request_id) AS active_jobs
+              SUM(CASE WHEN r.status IN ('Quote Approved', 'Scheduled', 'In Progress') THEN 1 ELSE 0 END) AS active_jobs,
+              SUM(CASE WHEN r.status = 'Completed' THEN 1 ELSE 0 END) AS completed_jobs
        FROM users u
-       LEFT JOIN repair_requests r 
-         ON r.technician_id = u.user_id AND r.status IN ('Quote Approved', 'Scheduled', 'In Progress')
+       LEFT JOIN repair_requests r ON r.technician_id = u.user_id
        WHERE u.role = 'technician'
        GROUP BY u.user_id
-       ORDER BY u.full_name ASC`
+       ORDER BY u.is_available DESC, u.full_name ASC`
     );
     res.json(techs);
   } catch (err) {
@@ -49,16 +48,27 @@ const createTechnician = async (req, res) => {
       return res.status(400).json({ message: 'Full name, email, and password are required.' });
     }
 
-    const [existing] = await pool.query('SELECT user_id FROM users WHERE email = ?', [email.trim()]);
+    const normalizedEmail = email.trim().toLowerCase();
+    const [existing] = await pool.query(
+      'SELECT user_id FROM users WHERE LOWER(TRIM(email)) = ?',
+      [normalizedEmail]
+    );
     if (existing.length > 0) {
       return res.status(409).json({ message: 'Email is already registered.' });
     }
 
     const hashed = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      `INSERT INTO users (full_name, email, phone_number, password_hash, role, specialty)
-       VALUES (?, ?, ?, ?, 'technician', ?)`,
-      [full_name.trim(), email.trim(), contactNumber, hashed, specialty || 'General Appliances']
+      `INSERT INTO users (full_name, email, phone_number, password_hash, role, specialty, is_available)
+       VALUES (?, ?, ?, ?, 'technician', ?, 1)`,
+      [full_name.trim(), normalizedEmail, contactNumber, hashed, specialty || 'General Appliances']
+    );
+
+    await logActivity(
+      req.user.user_id,
+      'Technician Onboarded',
+      'Technicians',
+      `Created technician account for ${full_name.trim()} (${specialty || 'General Appliances'}).`
     );
 
     res.status(201).json({
@@ -68,6 +78,61 @@ const createTechnician = async (req, res) => {
   } catch (err) {
     console.error('Create technician error:', err);
     res.status(500).json({ message: 'Failed to create technician.' });
+  }
+};
+
+// @desc    Admin activates or deactivates a technician (blocks deactivation if active jobs exist)
+// @route   PUT /api/admin/technicians/:id/status
+// @access  Private (Admin)
+const toggleTechnicianStatus = async (req, res) => {
+  const techId = req.params.id;
+  const { is_available } = req.body;
+  const nextStatus = Number(is_available) === 1 ? 1 : 0;
+
+  try {
+    const [[tech]] = await pool.query(
+      "SELECT user_id, full_name FROM users WHERE user_id = ? AND role = 'technician'",
+      [techId]
+    );
+
+    if (!tech) {
+      return res.status(404).json({ message: 'Technician not found.' });
+    }
+
+    if (nextStatus === 0) {
+      const [activeJobs] = await pool.query(
+        `SELECT request_id FROM repair_requests
+         WHERE technician_id = ? AND status IN ('Quote Approved', 'Scheduled', 'In Progress')`,
+        [techId]
+      );
+
+      if (activeJobs.length > 0) {
+        const ticketList = activeJobs.map((j) => `#${j.request_id}`).join(', ');
+        return res.status(409).json({
+          message: `Cannot deactivate ${tech.full_name} while assigned to active ticket(s): ${ticketList}. Reassign them first.`,
+        });
+      }
+    }
+
+    await pool.query('UPDATE users SET is_available = ? WHERE user_id = ?', [
+      nextStatus,
+      techId,
+    ]);
+
+    await logActivity(
+      req.user.user_id,
+      nextStatus === 1 ? 'Technician Activated' : 'Technician Deactivated',
+      'Technicians',
+      `${tech.full_name} marked as ${nextStatus === 1 ? 'Active' : 'Inactive'}.`
+    );
+
+    res.json({
+      message: `${tech.full_name} is now ${nextStatus === 1 ? 'Active' : 'Inactive'}.`,
+      is_available: nextStatus,
+    });
+  } catch (err) {
+    console.error('Toggle technician status error:', err);
+    res.status(500).json({ message: 'Failed to update technician status.' });
   }
 };
 
@@ -94,17 +159,32 @@ const parseTimeRange = (slot) => {
   return [start, end];
 };
 
-// @desc    Admin assigns technician & schedules visit (with double-booking conflict check)
+// @desc    Admin assigns or reschedules technician & visit
 // @route   PUT /api/admin/requests/:id/assign
 // @access  Private (Admin)
 const assignTechnician = async (req, res) => {
   try {
-    const { technician_id, scheduled_date, scheduled_time, arrival_window } = req.body;
+    const { technician_id, scheduled_date, scheduled_time, arrival_window, reschedule_reason } =
+      req.body;
     const requestId = req.params.id;
     const timeSlot = scheduled_time || arrival_window || '8:00 AM - 10:00 AM';
 
     if (!technician_id || !scheduled_date) {
       return res.status(400).json({ message: 'Technician and scheduled date are required.' });
+    }
+
+    // Ensure technician is Active
+    const [[techRow]] = await pool.query(
+      "SELECT full_name, is_available FROM users WHERE user_id = ? AND role = 'technician'",
+      [technician_id]
+    );
+    if (!techRow) {
+      return res.status(404).json({ message: 'Selected technician not found.' });
+    }
+    if (Number(techRow.is_available) === 0) {
+      return res.status(400).json({
+        message: `${techRow.full_name} is currently Inactive and cannot be dispatched.`,
+      });
     }
 
     const [existingBookings] = await pool.query(
@@ -130,44 +210,68 @@ const assignTechnician = async (req, res) => {
 
     if (conflict) {
       return res.status(409).json({
-        message: `Schedule conflict: Technician is already booked on ${scheduled_date} (${conflict.scheduled_time}) for Ticket #${conflict.request_id}.`,
+        message: `Schedule conflict: ${techRow.full_name} is already booked on ${scheduled_date} (${conflict.scheduled_time}) for Ticket #${conflict.request_id}.`,
       });
     }
 
-    await pool.query(
-      `UPDATE repair_requests
-       SET technician_id = ?, scheduled_date = ?, scheduled_time = ?, status = 'Scheduled'
-       WHERE request_id = ?`,
-      [technician_id, scheduled_date, timeSlot, requestId]
-    );
-
-    const [[ticket]] = await pool.query(
-      'SELECT customer_id, appliance_type FROM repair_requests WHERE request_id = ?',
+    const [[prevTicket]] = await pool.query(
+      'SELECT customer_id, appliance_type, status, scheduled_date FROM repair_requests WHERE request_id = ?',
       [requestId]
     );
 
-    if (ticket) {
-      await createNotification(
-        ticket.customer_id,
+    const isReschedule =
+      prevTicket && ['Scheduled', 'In Progress'].includes(prevTicket.status) && reschedule_reason;
+
+    await pool.query(
+      `UPDATE repair_requests
+       SET technician_id = ?,
+           scheduled_date = ?,
+           scheduled_time = ?,
+           status = 'Scheduled',
+           admin_remarks = CASE WHEN ? IS NOT NULL AND ? != '' THEN CONCAT('Rescheduled: ', ?) ELSE admin_remarks END
+       WHERE request_id = ?`,
+      [
+        technician_id,
+        scheduled_date,
+        timeSlot,
+        reschedule_reason || null,
+        reschedule_reason || '',
+        reschedule_reason || '',
         requestId,
-        'Technician Assigned & Scheduled',
-        `Your ${ticket.appliance_type} repair (#${requestId}) is scheduled for ${scheduled_date} (${timeSlot}).`
-      );
-      sendUserEmail(
-        pool,
-        ticket.customer_id,
-        `AUSE Visit Scheduled — Ticket #${requestId}`,
-        `A technician has been assigned to your ${ticket.appliance_type} repair (#${requestId}) on ${scheduled_date} (${timeSlot}).`
-      );
+      ]
+    );
+
+    if (prevTicket) {
+      const actionTitle = isReschedule
+        ? 'Home-Service Visit Rescheduled'
+        : 'Technician Assigned & Scheduled';
+      const actionMsg = isReschedule
+        ? `Your ${prevTicket.appliance_type} repair (#${requestId}) was moved to ${scheduled_date} (${timeSlot}) with ${techRow.full_name}. Reason: ${reschedule_reason}.`
+        : `Your ${prevTicket.appliance_type} repair (#${requestId}) is scheduled for ${scheduled_date} (${timeSlot}) with ${techRow.full_name}.`;
+
+      await createNotification(prevTicket.customer_id, requestId, actionTitle, actionMsg);
+      sendUserEmail(pool, prevTicket.customer_id, `AUSE ${actionTitle} — Ticket #${requestId}`, actionMsg);
+
       await createNotification(
         technician_id,
         requestId,
-        'New Repair Dispatch',
-        `New job assigned: Ticket #${requestId} (${ticket.appliance_type}) on ${scheduled_date} (${timeSlot}).`
+        isReschedule ? 'Dispatch Schedule Updated' : 'New Repair Dispatch',
+        `Ticket #${requestId} (${prevTicket.appliance_type}) scheduled on ${scheduled_date} (${timeSlot}).`
+      );
+
+      await logActivity(
+        req.user.user_id,
+        isReschedule ? 'Visit Rescheduled' : 'Technician Dispatched',
+        'Dispatch',
+        `Ticket #${requestId} assigned to ${techRow.full_name} for ${scheduled_date} (${timeSlot}).`
       );
     }
 
-    res.json({ message: 'Technician assigned and visit scheduled.' });
+    res.json({
+      message: isReschedule
+        ? 'Visit rescheduled and customer notified.'
+        : 'Technician assigned and visit scheduled.',
+    });
   } catch (err) {
     console.error('Assign technician error:', err);
     res.status(500).json({ message: 'Failed to assign technician.' });
@@ -195,7 +299,7 @@ const getMyJobs = async (req, res) => {
   }
 };
 
-// @desc    Technician adds field notes, after-repair photo & signature, and marks Completed (+30d warranty)
+// @desc    Technician marks physical work completed (awaiting payment settlement before final closure if unpaid)
 // @route   PUT /api/technician/jobs/:id/complete
 // @access  Private (Technician)
 const completeJob = async (req, res) => {
@@ -251,9 +355,45 @@ const completeJob = async (req, res) => {
   }
 };
 
+// @desc    Admin views a specific technician's active & completed repairs (for review/reassignment)
+// @route   GET /api/admin/technicians/:id/jobs
+// @access  Private (Admin)
+const getTechnicianJobs = async (req, res) => {
+  try {
+    const techId = req.params.id;
+    const [[tech]] = await pool.query(
+      "SELECT user_id, full_name, specialty, is_available FROM users WHERE user_id = ? AND role = 'technician'",
+      [techId]
+    );
+
+    if (!tech) {
+      return res.status(404).json({ message: 'Technician not found.' });
+    }
+
+    const [jobs] = await pool.query(
+      `SELECT r.request_id, r.appliance_type, r.brand_model, r.service_address,
+              r.scheduled_date, r.scheduled_time, r.status, r.estimated_cost, r.completed_at,
+              u.full_name AS customer_name, u.phone_number AS customer_phone
+       FROM repair_requests r
+       JOIN users u ON r.customer_id = u.user_id
+       WHERE r.technician_id = ?
+       ORDER BY FIELD(r.status, 'In Progress', 'Scheduled', 'Quote Approved', 'Completed', 'Cancelled'),
+                r.scheduled_date ASC, r.created_at DESC`,
+      [techId]
+    );
+
+    res.json({ technician: tech, jobs });
+  } catch (err) {
+    console.error('Get technician jobs (admin) error:', err);
+    res.status(500).json({ message: 'Failed to load technician repair history.' });
+  }
+};
+
 module.exports = {
   getAllTechnicians,
   createTechnician,
+  toggleTechnicianStatus,
+  getTechnicianJobs,
   assignTechnician,
   getMyJobs,
   completeJob,

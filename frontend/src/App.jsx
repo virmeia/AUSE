@@ -23,6 +23,7 @@ import AdminDashboard from './pages/admin/AdminDashboard';
 import ExportReports from './pages/admin/ExportReports';
 import ManageRequests from './pages/admin/ManageRequests';
 import Customers from './pages/admin/Customers';
+import ManageTechnicians from './pages/admin/ManageTechnicians';
 import Payments from './pages/admin/Payments';
 import ManageInquiries from './pages/admin/ManageInquiries';
 import ActivityLogs from './pages/admin/ActivityLogs';
@@ -58,8 +59,9 @@ function App() {
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
             <Route path="/admin/requests" element={<ManageRequests />} />
             <Route path="/admin/payments" element={<Payments />} />
-            <Route path="/admin/customers" element={<Customers />} />
             <Route path="/admin/inquiries" element={<ManageInquiries />} />
+            <Route path="/admin/technicians" element={<ManageTechnicians />} />
+            <Route path="/admin/customers" element={<Customers />} />
             <Route path="/admin/reports" element={<ExportReports />} />
             <Route path="/admin/activity-logs" element={<ActivityLogs />} />
             <Route path="/admin/developer-contract" element={<DeveloperContract />} />

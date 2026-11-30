@@ -160,4 +160,90 @@ const streamReceiptPdf = (res, ticket, items = []) => {
   doc.end();
 };
 
-module.exports = { streamReceiptPdf };
+/**
+ * Stream a filtered AUSE Service & Billing Summary Report PDF into an Express response.
+ */
+const streamServiceReportPdf = (res, rows = [], meta = {}) => {
+  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 40 });
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="AUSE-Service-Report-${meta.dateSuffix || 'export'}.pdf"`
+  );
+
+  doc.pipe(res);
+
+  // Header band
+  doc.rect(0, 0, doc.page.width, 76).fill('#1d4ed8');
+  doc
+    .fillColor('#ffffff')
+    .fontSize(18)
+    .font('Helvetica-Bold')
+    .text('AUSE APPLIANCE CARE — SERVICE & BILLING REPORT', 40, 22);
+  doc
+    .fontSize(9)
+    .font('Helvetica')
+    .fillColor('#dbeafe')
+    .text(
+      `Generated: ${new Date().toLocaleDateString('en-PH')} • Filter: ${meta.filterLabel || 'All Records'} • Total Records: ${rows.length}`,
+      40,
+      48
+    );
+
+  // KPI Summary Strip
+  const totalQuoted = rows.reduce((s, r) => s + Number(r.quoted_fee || 0), 0);
+  const totalSettled = rows.reduce((s, r) => s + Number(r.settled_amount || 0), 0);
+  const totalBalance = rows.reduce((s, r) => s + Number(r.remaining_balance || 0), 0);
+
+  let y = 92;
+  doc.rect(40, y, doc.page.width - 80, 34).fill('#f8fafc');
+  doc.fillColor('#0f172a').fontSize(9.5).font('Helvetica-Bold');
+  doc.text(`Total Quoted: ${formatCurrency(totalQuoted)}`, 54, y + 11);
+  doc.fillColor('#059669').text(`Total Settled: ${formatCurrency(totalSettled)}`, 300, y + 11);
+  doc.fillColor('#b45309').text(`Remaining Balance: ${formatCurrency(totalBalance)}`, 550, y + 11);
+
+  y += 48;
+
+  // Table Header
+  const drawTableHeader = (topY) => {
+    doc.rect(40, topY, doc.page.width - 80, 22).fill('#f1f5f9');
+    doc.fillColor('#475569').fontSize(8).font('Helvetica-Bold');
+    doc.text('TICKET', 48, topY + 7);
+    doc.text('DATE', 105, topY + 7);
+    doc.text('CLIENT', 175, topY + 7);
+    doc.text('APPLIANCE', 305, topY + 7);
+    doc.text('STAGE', 425, topY + 7);
+    doc.text('QUOTED', 515, topY + 7, { width: 75, align: 'right' });
+    doc.text('SETTLED', 595, topY + 7, { width: 75, align: 'right' });
+    doc.text('BILLING', 685, topY + 7, { width: 75, align: 'right' });
+    return topY + 26;
+  };
+
+  y = drawTableHeader(y);
+  doc.font('Helvetica').fontSize(8.5).fillColor('#1e293b');
+
+  for (const r of rows) {
+    if (y > doc.page.height - 55) {
+      doc.addPage({ size: 'A4', layout: 'landscape', margin: 40 });
+      y = drawTableHeader(40);
+      doc.font('Helvetica').fontSize(8.5).fillColor('#1e293b');
+    }
+
+    doc.text(`#${r.ticket_reference}`, 48, y, { width: 52 });
+    doc.text(r.date_requested || '—', 105, y, { width: 65 });
+    doc.text(r.client_full_name || '—', 175, y, { width: 125 });
+    doc.text(r.appliance_category || '—', 305, y, { width: 115 });
+    doc.text(r.repair_stage || '—', 425, y, { width: 85 });
+    doc.text(formatCurrency(r.quoted_fee), 515, y, { width: 75, align: 'right' });
+    doc.text(formatCurrency(r.settled_amount), 595, y, { width: 75, align: 'right' });
+    doc.text(r.billing_status || 'Unbilled', 685, y, { width: 75, align: 'right' });
+
+    y += 18;
+    doc.moveTo(40, y - 3).lineTo(doc.page.width - 40, y - 3).strokeColor('#f1f5f9').stroke();
+  }
+
+  doc.end();
+};
+
+module.exports = { streamReceiptPdf, streamServiceReportPdf };

@@ -102,19 +102,30 @@ const LandingPage = () => {
   const { user } = useAuth();
   const [mounted, setMounted] = useState(false);
   const [inquirySent, setInquirySent] = useState(false);
-  const [inquiry, setInquiry] = useState({ name: '', email: '', message: '' });
+  const [inquiry, setInquiry] = useState({
+    name: '',
+    email: '',
+    category: 'Inquiry',
+    rating: 5,
+    message: '',
+  });
   const [inquiryError, setInquiryError] = useState('');
   const [sendingInquiry, setSendingInquiry] = useState(false);
   const [reviews, setReviews] = useState([]);
+  const [publishedFeedback, setPublishedFeedback] = useState([]);
 
   useEffect(() => {
     api
       .get('/reviews/public')
       .then((res) => setReviews(Array.isArray(res.data) ? res.data : []))
       .catch(() => {});
+
+    api
+      .get('/inquiries/published')
+      .then((res) => setPublishedFeedback(Array.isArray(res.data) ? res.data : []))
+      .catch(() => {});
   }, []);
 
-  
   useEffect(() => {
     const id = requestAnimationFrame(() => setMounted(true));
     return () => cancelAnimationFrame(id);
@@ -134,13 +145,31 @@ const LandingPage = () => {
     try {
       await api.post('/inquiries', inquiry);
       setInquirySent(true);
-      setInquiry({ name: '', email: '', message: '' });
+      setInquiry({ name: '', email: '', category: 'Inquiry', rating: 5, message: '' });
     } catch (err) {
       setInquiryError(err.response?.data?.message || 'Unable to send message right now.');
     } finally {
       setSendingInquiry(false);
     }
   };
+
+  // Merge verified repair reviews + admin-published feedback for the public showcase
+  const publicTestimonials = [
+    ...reviews.map((rv) => ({
+      id: `review-${rv.review_id}`,
+      name: rv.customer_name,
+      rating: rv.rating,
+      comment: rv.comment || 'Great service and prompt repair!',
+      badge: `Verified ${rv.appliance_type} Repair`,
+    })),
+    ...publishedFeedback.map((fb) => ({
+      id: `feedback-${fb.inquiry_id}`,
+      name: fb.sender_name,
+      rating: fb.rating || 5,
+      comment: fb.message,
+      badge: 'Verified Customer Feedback',
+    })),
+  ];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 selection:bg-cyan-100 selection:text-blue-950">
@@ -207,14 +236,14 @@ const LandingPage = () => {
               to={user ? dashboardPath : '/register'}
               className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r from-blue-600 to-cyan-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-700 hover:to-cyan-600"
             >
-              {user ? 'Dashboard' : 'Book a Repair'}
+              {user ? 'Dashboard' : 'Book Now!'}
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
       </header>
 
-      {/* ── Landing Page Background ────────────────────────────────── */}
+      {/* ── Landing Page Hero ────────────────────────────────────── */}
       <section className="relative overflow-hidden py-20 sm:py-28">
         {landingPageBg ? (
           <>
@@ -380,14 +409,14 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* ── Verified Customer Reviews ─────────────────────────── */}
-      {reviews.length > 0 && (
+      {/* ── Verified Customer Reviews & Published Feedback ──────── */}
+      {publicTestimonials.length > 0 && (
         <section className="border-t border-slate-200/70 bg-white py-16">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <Reveal>
               <div className="text-center">
                 <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
-                  Verified Reviews
+                  Verified Reviews & Feedback
                 </p>
                 <h2 className="mt-1.5 text-2xl font-extrabold text-slate-950 sm:text-3xl">
                   Trusted by Metro Manila homeowners
@@ -396,8 +425,8 @@ const LandingPage = () => {
             </Reveal>
 
             <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
-              {reviews.map((rv) => (
-                <Reveal key={rv.review_id}>
+              {publicTestimonials.map((item) => (
+                <Reveal key={item.id}>
                   <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-100 bg-slate-50/70 p-6">
                     <div>
                       <div className="flex items-center gap-1">
@@ -405,20 +434,20 @@ const LandingPage = () => {
                           <Star
                             key={n}
                             className={`h-4 w-4 ${
-                              n <= rv.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-200'
+                              n <= item.rating
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-slate-200'
                             }`}
                           />
                         ))}
                       </div>
                       <p className="mt-3 text-xs leading-relaxed text-slate-600">
-                        &ldquo;{rv.comment || 'Great service and prompt repair!'}&rdquo;
+                        &ldquo;{item.comment}&rdquo;
                       </p>
                     </div>
                     <div className="mt-4 border-t border-slate-200/70 pt-3">
-                      <p className="text-xs font-bold text-slate-900">{rv.customer_name}</p>
-                      <p className="text-[11px] text-slate-500">
-                        Verified {rv.appliance_type} Repair
-                      </p>
+                      <p className="text-xs font-bold text-slate-900">{item.name}</p>
+                      <p className="text-[11px] text-slate-500">{item.badge}</p>
                     </div>
                   </div>
                 </Reveal>
@@ -428,7 +457,7 @@ const LandingPage = () => {
         </section>
       )}
 
-      {/* ── Minimalist Contact & Inquiry Section ────────────────── */}
+      {/* ── Minimalist Contact & Feedback Section ───────────────── */}
       <section id="contact" className="py-16">
         <div className="mx-auto max-w-5xl px-4 sm:px-6">
           <Reveal>
@@ -443,8 +472,8 @@ const LandingPage = () => {
                     Questions or feedback?
                   </h2>
                   <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                    Need help checking if we service your appliance model or area? Send us a
-                    quick inquiry and our support desk will get back to you.
+                    Need help checking if we service your appliance model or area, or want to
+                    share feedback on a recent visit? Send us a quick message below.
                   </p>
                 </div>
 
@@ -468,17 +497,16 @@ const LandingPage = () => {
                 </div>
               </div>
 
-              {/* Right Quick Inquiry Form */}
+              {/* Right Quick Inquiry / Feedback Form */}
               <div className="lg:col-span-7">
                 {inquirySent ? (
                   <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-blue-100 bg-blue-50/50 p-8 text-center">
                     <CheckCircle2 className="h-10 w-10 text-blue-600" />
                     <h3 className="mt-3 text-base font-bold text-slate-950">
-                      Inquiry Received
+                      Message Received
                     </h3>
                     <p className="mt-1 max-w-sm text-xs text-slate-500">
-                      Thank you for reaching out. Our team will respond to your email within
-                      business hours.
+                      Thank you for reaching out. Our team will review your submission shortly.
                     </p>
                     <button
                       type="button"
@@ -490,6 +518,24 @@ const LandingPage = () => {
                   </div>
                 ) : (
                   <form onSubmit={handleInquirySubmit} className="space-y-3.5">
+                    {/* Inquiry vs Feedback Selector */}
+                    <div className="flex items-center gap-2">
+                      {['Inquiry', 'Feedback'].map((type) => (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => setInquiry({ ...inquiry, category: type })}
+                          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                            inquiry.category === type
+                              ? 'bg-blue-600 text-white'
+                              : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {type === 'Inquiry' ? 'General Inquiry' : 'Share Feedback'}
+                        </button>
+                      ))}
+                    </div>
+
                     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -519,25 +565,60 @@ const LandingPage = () => {
                       </div>
                     </div>
 
+                    {inquiry.category === 'Feedback' && (
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Rating
+                        </label>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              onClick={() => setInquiry({ ...inquiry, rating: star })}
+                              className="p-0.5 transition hover:scale-110"
+                            >
+                              <Star
+                                className={`h-5 w-5 ${
+                                  star <= inquiry.rating
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-slate-300'
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Inquiry or Feedback
+                        {inquiry.category === 'Feedback' ? 'Your Feedback' : 'Your Inquiry'}
                       </label>
                       <textarea
                         rows={3}
                         required
                         value={inquiry.message}
                         onChange={(e) => setInquiry({ ...inquiry, message: e.target.value })}
-                        placeholder="Ask about an appliance issue, service coverage, or share feedback..."
+                        placeholder={
+                          inquiry.category === 'Feedback'
+                            ? 'Tell us about your repair experience with AUSE...'
+                            : 'Ask about an appliance issue or service coverage...'
+                        }
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white"
                       />
                     </div>
 
+                    {inquiryError && (
+                      <p className="text-xs font-semibold text-rose-600">{inquiryError}</p>
+                    )}
+
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
+                      disabled={sendingInquiry}
+                      className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
                     >
-                      Send Message
+                      {sendingInquiry ? 'Sending...' : 'Send Message'}
                       <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </form>

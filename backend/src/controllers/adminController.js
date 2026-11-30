@@ -1,5 +1,7 @@
 const pool = require('../config/db');
 const logActivity = require('../utils/activityLogger');
+const { sendReceiptEmail } = require('../utils/mailer');
+const { streamServiceReportPdf } = require('../utils/receiptPdf');
 
 const createNotification = async (userId, requestId, title, message) => {
   try {
@@ -130,9 +132,14 @@ const recordPayment = async (req, res) => {
       `Recorded ₱${paid.toLocaleString()} (${payment_status} via ${payment_method || 'Cash'}) for Ticket #${ticket.request_id}.`
     );
 
+    const emailSent = await buildAndSendReceiptEmail(ticket.request_id);
+
     res.status(201).json({
-      message: `Payment saved and marked as ${payment_status}.`,
+      message: emailSent
+        ? `Payment saved (${payment_status}) and Official Receipt emailed to customer.`
+        : `Payment saved and marked as ${payment_status}.`,
       payment_status,
+      emailSent,
     });
   } catch (error) {
     res.status(500).json({ message: 'Server error saving payment record.' });
@@ -310,6 +317,89 @@ const getDashboardReports = async (req, res) => {
   }
 };
 
+const buildAndSendReceiptEmail = async (requestId) => {
+  const [[receipt]] = await pool.query(
+    `SELECT p.*, r.appliance_type, r.brand_model, r.estimated_cost,
+            u.full_name AS customer_name, u.email AS customer_email
+     FROM payments p
+     JOIN repair_requests r ON p.request_id = r.request_id
+     JOIN users u ON p.customer_id = u.user_id
+     WHERE p.request_id = ?`,
+    [requestId]
+  );
+  if (!receipt) return false;
+
+  const [items] = await pool.query(
+    'SELECT item_type, description, quantity, unit_price, subtotal FROM quotation_items WHERE request_id = ?',
+    [requestId]
+  );
+
+  return sendReceiptEmail(receipt, items);
+};
+
+const exportReportsPdf = async (req, res) => {
+  const { start_date, end_date, year, month, billing_status } = req.query;
+
+  try {
+    let where = 'WHERE 1=1';
+    const params = [];
+
+    if (year && year !== 'ALL') {
+      where += ' AND YEAR(r.created_at) = ?';
+      params.push(Number(year));
+    }
+    if (month && month !== 'ALL') {
+      where += ' AND MONTH(r.created_at) = ?';
+      params.push(Number(month));
+    }
+    if (start_date) {
+      where += ' AND DATE(r.created_at) >= ?';
+      params.push(start_date);
+    }
+    if (end_date) {
+      where += ' AND DATE(r.created_at) <= ?';
+      params.push(end_date);
+    }
+    if (billing_status && billing_status !== 'ALL') {
+      where += " AND COALESCE(p.payment_status, 'Unbilled') = ?";
+      params.push(billing_status);
+    }
+
+    const [rows] = await pool.query(
+      `SELECT r.request_id AS ticket_reference,
+              DATE_FORMAT(r.created_at, '%Y-%m-%d') AS date_requested,
+              u.full_name AS client_full_name,
+              r.appliance_type AS appliance_category,
+              r.status AS repair_stage,
+              COALESCE(r.estimated_cost, 0) AS quoted_fee,
+              COALESCE(p.amount_paid, 0) AS settled_amount,
+              COALESCE(p.balance, 0) AS remaining_balance,
+              COALESCE(p.payment_status, 'Unbilled') AS billing_status
+       FROM repair_requests r
+       JOIN users u ON r.customer_id = u.user_id
+       LEFT JOIN payments p ON r.request_id = p.request_id
+       ${where}
+       ORDER BY r.created_at DESC`,
+      params
+    );
+
+    const filterParts = [
+      year && year !== 'ALL' ? `Year: ${year}` : null,
+      month && month !== 'ALL' ? `Month: ${month}` : null,
+      billing_status && billing_status !== 'ALL' ? `Billing: ${billing_status}` : null,
+      start_date || end_date ? `${start_date || 'Start'} to ${end_date || 'Today'}` : null,
+    ].filter(Boolean);
+
+    streamServiceReportPdf(res, rows, {
+      filterLabel: filterParts.length > 0 ? filterParts.join(' | ') : 'All Records',
+      dateSuffix: new Date().toISOString().split('T')[0],
+    });
+  } catch (error) {
+    console.error('Export Reports PDF Error:', error);
+    res.status(500).json({ message: 'Failed to generate PDF report.' });
+  }
+};
+
 module.exports = {
   getMyNotifications,
   markNotificationRead,
@@ -319,4 +409,5 @@ module.exports = {
   getAllCustomers,
   getActivityLogs,
   getDashboardReports,
+  exportReportsPdf,
 };

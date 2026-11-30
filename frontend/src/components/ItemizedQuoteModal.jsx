@@ -71,7 +71,7 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
             </div>
             <div>
               <h3 className="text-base font-extrabold text-slate-950">
-                Itemized Quotation — Ticket #{request.request_id}
+                Repair Quotation — Ticket #{request.request_id}
               </h3>
               <p className="text-xs text-slate-500">
                 {request.appliance_type} • {request.customer_name}
@@ -187,9 +187,9 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-xl bg-gradient-to-r from-blue-700 to-blue-500 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:from-blue-800 hover:to-blue-600 disabled:opacity-60"
+              className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:from-blue-800 hover:to-blue-600 disabled:opacity-60"
             >
-              {saving ? 'Sending Quote...' : 'Send Itemized Quote'}
+              {saving ? 'Sending Quote...' : 'Send Quote'}
             </button>
           </div>
         </form>
