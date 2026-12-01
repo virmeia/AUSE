@@ -1,0 +1,401 @@
+import { useState, useEffect } from 'react';
+import {
+  Wrench,
+  MapPin,
+  Phone,
+  Calendar,
+  CheckCircle2,
+  Play,
+  Navigation,
+  FileText,
+  CreditCard,
+  Loader2,
+  ChevronDown,
+  ChevronUp,
+  Snowflake,
+  Wind,
+  Waves,
+  Tv,
+  Flame,
+  ReceiptText,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import Layout from '../../components/Layout';
+import StatusBadge from '../../components/StatusBadge';
+import { FieldReQuoteModal, CompleteVisitModal } from '../../components/TechnicianModals';
+import api from '../../api/axios';
+
+const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(
+  /\/api\/?$/,
+  ''
+);
+
+const getApplianceVisual = (type = '') => {
+  const t = String(type).toLowerCase();
+  if (t.includes('air') || t.includes('fan')) return { Icon: Wind, bg: 'bg-cyan-50 text-cyan-600 ring-cyan-100' };
+  if (t.includes('refrigerator') || t.includes('fridge')) return { Icon: Snowflake, bg: 'bg-sky-50 text-sky-600 ring-sky-100' };
+  if (t.includes('washing')) return { Icon: Waves, bg: 'bg-blue-50 text-blue-600 ring-blue-100' };
+  if (t.includes('tv') || t.includes('television')) return { Icon: Tv, bg: 'bg-indigo-50 text-indigo-600 ring-indigo-100' };
+  if (t.includes('microwave') || t.includes('oven') || t.includes('heater')) return { Icon: Flame, bg: 'bg-amber-50 text-amber-600 ring-amber-100' };
+  return { Icon: Wrench, bg: 'bg-blue-50 text-blue-600 ring-blue-100' };
+};
+
+const TechnicianDashboard = () => {
+  const [jobs, setJobs] = useState([]);
+  const [isOnDuty, setIsOnDuty] = useState(true);
+  const [specialty, setSpecialty] = useState('General Appliances');
+  const [togglingDuty, setTogglingDuty] = useState(false);
+
+  const [expandedMap, setExpandedMap] = useState({});
+  const [startingId, setStartingId] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const [quoteTarget, setQuoteTarget] = useState(null);
+  const [completeTarget, setCompleteTarget] = useState(null);
+
+  const fetchJobs = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get('/technician/my-jobs');
+      if (Array.isArray(res.data)) {
+        setJobs(res.data);
+      } else {
+        setJobs(res.data?.jobs || []);
+        setIsOnDuty((res.data?.duty_status || 'On Duty') === 'On Duty');
+        setSpecialty(res.data?.specialty || 'General Appliances');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load assigned jobs.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchJobs();
+  }, []);
+
+  const handleToggleDuty = async () => {
+    setTogglingDuty(true);
+    const nextDuty = isOnDuty ? 'Off Duty' : 'On Duty';
+    try {
+      const { data } = await api.put('/technician/duty-status', { duty_status: nextDuty });
+      setIsOnDuty(nextDuty === 'On Duty');
+      toast.success(data.message);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not update duty status.');
+    } finally {
+      setTogglingDuty(false);
+    }
+  };
+
+  const handleStartVisit = async (jobId) => {
+    setStartingId(jobId);
+    try {
+      const { data } = await api.put(`/technician/jobs/${jobId}/start`);
+      toast.success(data.message || 'Repair started!');
+      fetchJobs();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not start visit.');
+    } finally {
+      setStartingId(null);
+    }
+  };
+
+  const getBalanceDue = (job) => {
+    if (!job) return 0;
+    const total = Number(job.payment_id ? job.total_amount : job.estimated_cost || 0);
+    return Math.max(0, total - Number(job.amount_paid || 0));
+  };
+
+  const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
+
+  const toLocalDateStr = (dateStr) =>
+    dateStr ? new Date(dateStr).toLocaleDateString('en-CA') : null;
+
+  const isToday = (dateStr) => toLocalDateStr(dateStr) === todayStr;
+
+  const isFutureDate = (dateStr) => {
+    const d = toLocalDateStr(dateStr);
+    return d ? d > todayStr : false;
+  };
+
+  const formatDate = (dateStr) =>
+    dateStr
+      ? new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      : 'TBD';
+
+  const activeJobs = jobs.filter((j) =>
+    ['Scheduled', 'In Progress', 'Quote Approved'].includes(j.status)
+  );
+
+  return (
+    <Layout>
+      <div className="mx-auto max-w-4xl space-y-6">
+        {/* Field Header + Duty Toggle */}
+        <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xs sm:flex-row sm:items-center">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-700">
+              <Wrench className="h-3 w-3" />
+              {specialty}
+            </span>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-950">
+              Field Dispatch &amp; Visits
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Start on-site repairs, submit inspection quotes with proof, collect payment, and capture customer sign-off.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={togglingDuty}
+            onClick={handleToggleDuty}
+            className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-extrabold transition ${
+              isOnDuty
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <span className={`h-2.5 w-2.5 rounded-full ${isOnDuty ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+            {isOnDuty ? 'On Duty' : 'Off Duty'}
+          </button>
+        </div>
+
+        {/* Active Dispatch Queue */}
+        {loading ? (
+          <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white">
+            <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+          </div>
+        ) : activeJobs.length === 0 ? (
+          <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+              <Wrench className="h-6 w-6" />
+            </div>
+            <h3 className="mt-3 text-base font-extrabold text-slate-900">No active dispatches right now</h3>
+            <p className="mt-1 text-xs text-slate-500">Assigned home-service visits will appear here automatically.</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {activeJobs.map((job) => {
+              const { Icon, bg } = getApplianceVisual(job.appliance_type);
+              const balanceDue = getBalanceDue(job);
+              const totalCost = Number(job.payment_id ? job.total_amount : job.estimated_cost || 0);
+              const isExpanded = !!expandedMap[job.request_id];
+              const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.service_address || '')}`;
+
+              return (
+                <div key={job.request_id} className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ring-1 ${bg}`}>
+                        <Icon className="h-6 w-6" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-extrabold text-blue-600">Ticket #{job.request_id}</span>
+                          {isToday(job.scheduled_date) && (
+                            <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-extrabold text-cyan-700">TODAY</span>
+                          )}
+                        </div>
+                        <h3 className="text-base font-extrabold text-slate-950">
+                          {job.appliance_type}{job.brand_model ? ` (${job.brand_model})` : ''}
+                        </h3>
+                        <p className="text-xs font-medium text-slate-500">
+                          Customer: <strong className="text-slate-700">{job.customer_name}</strong>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1.5">
+                      <StatusBadge status={job.status} />
+                      {totalCost > 0 && (
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          balanceDue === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                        }`}>
+                          <CreditCard className="h-3 w-3" />
+                          {balanceDue === 0 ? `Paid (₱${totalCost.toLocaleString()})` : `Collect ₱${balanceDue.toLocaleString()}`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Schedule, Phone & Maps */}
+                  <div className="mt-4 grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
+                    <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-700">
+                      <Calendar className="h-4 w-4 shrink-0 text-blue-600" />
+                      <span className="font-semibold">{formatDate(job.scheduled_date)} • {job.scheduled_time || 'Standard Window'}</span>
+                    </div>
+
+                    <a
+                      href={job.customer_phone ? `tel:${job.customer_phone}` : undefined}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 font-semibold text-slate-700 transition hover:bg-blue-50 hover:text-blue-700"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Phone className="h-4 w-4 shrink-0 text-blue-600" />
+                        {job.customer_phone || 'No phone'}
+                      </span>
+                      {job.customer_phone && <span className="text-[10px] font-extrabold text-blue-600">CALL</span>}
+                    </a>
+
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 font-semibold text-slate-700 transition hover:bg-cyan-50 hover:text-blue-700"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <MapPin className="h-4 w-4 shrink-0 text-cyan-600" />
+                        <span className="truncate">{job.service_address}</span>
+                      </span>
+                      <Navigation className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                    </a>
+                  </div>
+
+                  <div className="mt-3 rounded-2xl bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700">
+                    <strong className="font-bold text-slate-900">Reported Issue:</strong> {job.problem_description}
+                  </div>
+
+                  {/* Collapsible Scope, Diagnosis & Photos */}
+                  {(job.diagnosis_notes || job.recommended_service || job.appliance_image || job.diagnostic_photo || (job.quotation_items?.length > 0)) && (
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedMap((prev) => ({ ...prev, [job.request_id]: !prev[job.request_id] }))}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        {isExpanded ? 'Hide Diagnosis, Parts & Photos' : 'View Diagnosis, Parts & Photos'}
+                        {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                      </button>
+
+                      {isExpanded && (
+                        <div className="mt-3 space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-xs">
+                          {job.diagnosis_notes && (
+                            <div>
+                              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Initial Diagnosis Notes</span>
+                              <p className="mt-0.5 text-slate-800">{job.diagnosis_notes}</p>
+                            </div>
+                          )}
+                          {job.recommended_service && (
+                            <div>
+                              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Approved Scope of Work</span>
+                              <p className="mt-0.5 text-slate-800">{job.recommended_service}</p>
+                            </div>
+                          )}
+                          {job.quotation_items?.length > 0 && (
+                            <div>
+                              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Parts &amp; Service Breakdown</span>
+                              <div className="mt-1.5 divide-y divide-slate-100 rounded-xl border border-slate-200">
+                                {job.quotation_items.map((item) => (
+                                  <div key={item.item_id} className="flex items-center justify-between px-3 py-2">
+                                    <div>
+                                      <span className="mr-2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">{item.item_type}</span>
+                                      <span className="font-semibold text-slate-800">{item.description}</span>
+                                      <span className="ml-1 text-slate-400">×{item.quantity}</span>
+                                    </div>
+                                    <span className="font-bold text-slate-900">
+                                      ₱{Number(item.subtotal || item.quantity * item.unit_price).toLocaleString()}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {(job.appliance_image || job.diagnostic_photo) && (
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              {job.appliance_image && (
+                                <div>
+                                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Customer Uploaded Photo</span>
+                                  <img src={`${BACKEND_ORIGIN}${job.appliance_image}`} alt={job.appliance_type} className="mt-1.5 max-h-48 w-full rounded-xl border border-slate-200 object-cover" />
+                                </div>
+                              )}
+                              {job.diagnostic_photo && (
+                                <div>
+                                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">On-Site Diagnostic Proof</span>
+                                  <img src={`${BACKEND_ORIGIN}${job.diagnostic_photo}`} alt="Diagnostic Proof" className="mt-1.5 max-h-48 w-full rounded-xl border border-slate-200 object-cover" />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Bottom Action Bar */}
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+                    {(job.status === 'Scheduled' || job.status === 'Quote Approved') && (() => {
+                      const futureVisit = isFutureDate(job.scheduled_date);
+                      return (
+                        <button
+                          type="button"
+                          disabled={startingId === job.request_id || futureVisit}
+                          onClick={() => handleStartVisit(job.request_id)}
+                          title={
+                            futureVisit
+                              ? `Cannot start before scheduled date (${formatDate(job.scheduled_date)})`
+                              : 'Begin on-site repair'
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                            futureVisit
+                              ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
+                              : 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs hover:opacity-95 disabled:opacity-60'
+                          }`}
+                        >
+                          {startingId === job.request_id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5" />
+                          )}
+                          {futureVisit
+                            ? `Scheduled for ${formatDate(job.scheduled_date)}`
+                            : 'Start Visit (In Progress)'}
+                        </button>
+                      );
+                    })()}
+
+                    {job.status === 'In Progress' && (
+                      <button
+                        type="button"
+                        onClick={() => setQuoteTarget(job)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+                      >
+                        <ReceiptText className="h-3.5 w-3.5" />
+                        Revise Quote / Add Parts
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setCompleteTarget(job)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Complete Visit &amp; Sign-Off
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <FieldReQuoteModal
+        job={quoteTarget}
+        onClose={() => setQuoteTarget(null)}
+        onSuccess={fetchJobs}
+      />
+
+      <CompleteVisitModal
+        job={completeTarget}
+        balanceDue={getBalanceDue(completeTarget)}
+        onClose={() => setCompleteTarget(null)}
+        onSuccess={fetchJobs}
+      />
+    </Layout>
+  );
+};
+
+export default TechnicianDashboard;

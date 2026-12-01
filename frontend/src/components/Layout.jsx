@@ -27,6 +27,8 @@ import {
   ShieldCheck,
   Home,
   AirVent,
+  Calendar,
+  ClipboardCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -91,6 +93,7 @@ const Layout = ({ children }) => {
   const role = user?.role || 'customer';
   const isAdmin = role === 'admin';
   const isCustomer = role === 'customer';
+  const isTechnician = role === 'technician';
 
   const adminNavItems = [
     { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
@@ -104,7 +107,7 @@ const Layout = ({ children }) => {
     { name: 'System Contract', path: '/admin/developer-contract', icon: Scale },
   ];
 
-  // Top bar: My Repairs, Book a Repair, and My Appliances
+  // Customer Top & Mobile Nav
   const customerTopNav = [
     { name: 'My Repairs', path: '/customer/dashboard', icon: Home },
     { name: 'Book a Repair', path: '/customer/new-request', icon: PlusCircle },
@@ -118,8 +121,17 @@ const Layout = ({ children }) => {
     { name: 'Profile', path: '/customer/profile', icon: UserCircle },
   ];
 
-  const technicianNavItems = [
-    { name: 'My Assigned Jobs', path: '/technician/jobs', icon: Wrench },
+  // Technician Top & Mobile Nav
+  const technicianTopNav = [
+    { name: 'Field Dispatch', path: '/technician/dashboard', icon: Wrench },
+    { name: 'Schedule & Route', path: '/technician/schedule', icon: Calendar },
+    { name: 'Remittance & History', path: '/technician/history', icon: ClipboardCheck },
+  ];
+
+  const technicianMobileNav = [
+    { name: 'Dispatch', path: '/technician/dashboard', icon: Wrench },
+    { name: 'Route', path: '/technician/schedule', icon: Calendar },
+    { name: 'History', path: '/technician/history', icon: ClipboardCheck },
   ];
 
   const fetchNotifications = async () => {
@@ -188,7 +200,15 @@ const Layout = ({ children }) => {
     }
     setSavingAccount(true);
     try {
-      const { data } = await api.put('/auth/profile', accountForm);
+      const payload = isTechnician
+        ? {
+            full_name: user?.full_name || accountForm.full_name,
+            phone_number: accountForm.phone_number,
+            default_address: accountForm.default_address,
+          }
+        : accountForm;
+
+      const { data } = await api.put('/auth/profile', payload);
       if (typeof updateUser === 'function' && data?.user) {
         updateUser(data.user);
       } else {
@@ -413,7 +433,8 @@ const Layout = ({ children }) => {
      CUSTOMER & TECHNICIAN: EDGE-TO-EDGE GRADIENT TOP BAR + MOBILE BOTTOM BAR
      ══════════════════════════════════════════════════════════════ */
   if (!isAdmin) {
-    const topNavItems = isCustomer ? customerTopNav : technicianNavItems;
+    const topNavItems = isCustomer ? customerTopNav : technicianTopNav;
+    const mobileNavItems = isCustomer ? customerMobileNav : technicianMobileNav;
 
     return (
       <div className="flex min-h-screen flex-col bg-slate-50 text-slate-800">
@@ -421,7 +442,7 @@ const Layout = ({ children }) => {
           <div className="flex w-full items-center justify-between px-4 py-3 sm:px-8 lg:px-10">
             <div className="flex items-center gap-8">
               <Link
-                to={isCustomer ? '/customer/dashboard' : '/technician/jobs'}
+                to={isCustomer ? '/customer/dashboard' : '/technician/dashboard'}
                 className="flex items-center gap-2.5"
               >
                 <img src={auseLogo} alt="AUSE Logo" className="h-8 w-8 object-contain" />
@@ -460,41 +481,44 @@ const Layout = ({ children }) => {
           </div>
         </header>
 
-        <main className={`flex-1 px-4 py-7 sm:px-8 ${isCustomer ? 'pb-24 md:pb-10' : ''}`}>
+        <main className="flex-1 px-4 py-7 pb-24 sm:px-8 md:pb-10">
           {children}
         </main>
 
-        {isCustomer && (
-          <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
-            <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
-              {customerMobileNav.map((item) => {
-                const Icon = item.icon;
-                const active = isNavActive(item.path);
+        {/* Mobile Bottom Navigation Bar (Customer & Technician) */}
+        <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
+          <div
+            className={`mx-auto grid max-w-md gap-1 ${
+              mobileNavItems.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+            }`}
+          >
+            {mobileNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = isNavActive(item.path);
 
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition ${
-                      active ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                    active ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <div
+                    className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
+                      active
+                        ? 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs shadow-blue-600/25'
+                        : ''
                     }`}
                   >
-                    <div
-                      className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
-                        active
-                          ? 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs shadow-blue-600/25'
-                          : ''
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <span>{item.name}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          </nav>
-        )}
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <span>{item.name}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
 
         {renderModals()}
       </div>
@@ -648,7 +672,9 @@ const Layout = ({ children }) => {
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-950">Manage Account</h3>
                     <p className="text-[11px] text-slate-400">
-                      Update your display name and contact details
+                      {isTechnician
+                        ? 'Update your field contact number (Name & Specialty are managed by Admin)'
+                        : 'Update your display name and contact details'}
                     </p>
                   </div>
                 </div>
@@ -675,18 +701,37 @@ const Layout = ({ children }) => {
 
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Full Name *
+                    Full Name {isTechnician ? '(Admin-Managed)' : '*'}
                   </label>
                   <input
                     type="text"
                     required
+                    disabled={isTechnician}
                     value={accountForm.full_name}
                     onChange={(e) =>
                       setAccountForm({ ...accountForm, full_name: e.target.value })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    className={`mt-1 w-full rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                      isTechnician
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500'
+                        : 'border-slate-200 bg-slate-50 text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none'
+                    }`}
                   />
                 </div>
+
+                {isTechnician && (
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Assigned Specialty (Admin-Managed)
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      value={user?.specialty || 'General Appliances'}
+                      className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-500"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -703,19 +748,21 @@ const Layout = ({ children }) => {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Default Address
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={accountForm.default_address}
-                    onChange={(e) =>
-                      setAccountForm({ ...accountForm, default_address: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-                </div>
+                {!isTechnician && (
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Default Address
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={accountForm.default_address}
+                      onChange={(e) =>
+                        setAccountForm({ ...accountForm, default_address: e.target.value })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2.5 pt-2">
                   <button

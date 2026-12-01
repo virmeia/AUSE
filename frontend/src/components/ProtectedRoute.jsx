@@ -24,7 +24,7 @@ const ProtectedRoute = ({ allowedRoles }) => {
       user.role === 'admin'
         ? '/admin/dashboard'
         : user.role === 'technician'
-          ? '/technician/jobs'
+          ? '/technician/dashboard'
           : '/customer/dashboard';
     return <Navigate to={fallbackPath} replace />;
   }

@@ -164,7 +164,7 @@ const CustomerDashboard = () => {
           <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-cyan-100">
-                Welcome back, {firstName}
+                Welcome, {firstName}
               </p>
               <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
                 My Home Appliance Repairs

@@ -20,14 +20,14 @@ const createNotification = async (userId, requestId, title, message) => {
 const getAllTechnicians = async (req, res) => {
   try {
     const [techs] = await pool.query(
-      `SELECT u.user_id, u.full_name, u.email, u.phone_number, u.specialty, u.is_available,
+      `SELECT u.user_id, u.full_name, u.email, u.phone_number, u.specialty, u.is_available, u.duty_status,
               SUM(CASE WHEN r.status IN ('Quote Approved', 'Scheduled', 'In Progress') THEN 1 ELSE 0 END) AS active_jobs,
               SUM(CASE WHEN r.status = 'Completed' THEN 1 ELSE 0 END) AS completed_jobs
        FROM users u
        LEFT JOIN repair_requests r ON r.technician_id = u.user_id
        WHERE u.role = 'technician'
        GROUP BY u.user_id
-       ORDER BY u.is_available DESC, u.full_name ASC`
+       ORDER BY u.is_available DESC, u.duty_status ASC, u.full_name ASC`
     );
     res.json(techs);
   } catch (err) {
@@ -59,8 +59,8 @@ const createTechnician = async (req, res) => {
 
     const hashed = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      `INSERT INTO users (full_name, email, phone_number, password_hash, role, specialty, is_available)
-       VALUES (?, ?, ?, ?, 'technician', ?, 1)`,
+      `INSERT INTO users (full_name, email, phone_number, password_hash, role, specialty, is_available, duty_status)
+       VALUES (?, ?, ?, ?, 'technician', ?, 1, 'On Duty')`,
       [full_name.trim(), normalizedEmail, contactNumber, hashed, specialty || 'General Appliances']
     );
 
@@ -81,7 +81,7 @@ const createTechnician = async (req, res) => {
   }
 };
 
-// @desc    Admin activates or deactivates a technician (blocks deactivation if active jobs exist)
+// @desc    Admin activates or deactivates a technician account (blocks deactivation if active jobs exist)
 // @route   PUT /api/admin/technicians/:id/status
 // @access  Private (Admin)
 const toggleTechnicianStatus = async (req, res) => {
@@ -173,7 +173,6 @@ const assignTechnician = async (req, res) => {
       return res.status(400).json({ message: 'Technician and scheduled date are required.' });
     }
 
-    // Ensure technician is Active
     const [[techRow]] = await pool.query(
       "SELECT full_name, is_available FROM users WHERE user_id = ? AND role = 'technician'",
       [technician_id]
@@ -183,7 +182,7 @@ const assignTechnician = async (req, res) => {
     }
     if (Number(techRow.is_available) === 0) {
       return res.status(400).json({
-        message: `${techRow.full_name} is currently Inactive and cannot be dispatched.`,
+        message: `${techRow.full_name}'s account is deactivated and cannot be dispatched.`,
       });
     }
 
@@ -278,42 +277,108 @@ const assignTechnician = async (req, res) => {
   }
 };
 
-// @desc    Technician gets assigned jobs
+// @desc    Technician gets assigned jobs with billing & quotation details
 // @route   GET /api/technician/my-jobs
 // @access  Private (Technician)
 const getMyJobs = async (req, res) => {
   try {
     const techId = req.user.user_id || req.user.id;
-    const [jobs] = await pool.query(
-      `SELECT r.*, u.full_name AS customer_name, u.phone_number AS customer_phone
-       FROM repair_requests r
-       JOIN users u ON r.customer_id = u.user_id
-       WHERE r.technician_id = ?
-       ORDER BY FIELD(r.status, 'Scheduled', 'In Progress', 'Quote Approved', 'Completed'), r.scheduled_date ASC`,
+    const [[techInfo]] = await pool.query(
+      'SELECT user_id, full_name, specialty, duty_status FROM users WHERE user_id = ?',
       [techId]
     );
-    res.json(jobs);
+
+    const [jobs] = await pool.query(
+      `SELECT r.*,
+              u.full_name AS customer_name,
+              u.phone_number AS customer_phone,
+              p.payment_id,
+              p.total_amount,
+              p.amount_paid,
+              p.balance,
+              p.payment_method,
+              p.payment_status
+       FROM repair_requests r
+       JOIN users u ON r.customer_id = u.user_id
+       LEFT JOIN payments p ON p.request_id = r.request_id
+       WHERE r.technician_id = ?
+       ORDER BY FIELD(r.status, 'In Progress', 'Scheduled', 'Quote Approved', 'Completed'), r.scheduled_date ASC`,
+      [techId]
+    );
+
+    if (jobs.length > 0) {
+      const ids = jobs.map((j) => j.request_id);
+      const [items] = await pool.query(
+        'SELECT * FROM quotation_items WHERE request_id IN (?) ORDER BY item_id ASC',
+        [ids]
+      );
+      const itemsByReq = items.reduce((acc, item) => {
+        if (!acc[item.request_id]) acc[item.request_id] = [];
+        acc[item.request_id].push(item);
+        return acc;
+      }, {});
+      jobs.forEach((j) => {
+        j.quotation_items = itemsByReq[j.request_id] || [];
+      });
+    }
+
+    res.json({
+      duty_status: techInfo?.duty_status || 'On Duty',
+      specialty: techInfo?.specialty || 'General Appliances',
+      jobs,
+    });
   } catch (err) {
     console.error('Get technician jobs error:', err);
     res.status(500).json({ message: 'Failed to load assigned jobs.' });
   }
 };
 
-// @desc    Technician marks physical work completed (enforces full payment settlement first)
-// @route   PUT /api/technician/jobs/:id/complete
+// @desc    Technician toggles own On-Duty / Off-Duty shift status (does NOT deactivate account)
+// @route   PUT /api/technician/duty-status
 // @access  Private (Technician)
-const completeJob = async (req, res) => {
+const toggleDutyStatus = async (req, res) => {
   try {
     const techId = req.user.user_id || req.user.id;
-    const { technician_notes, customer_signature } = req.body;
-    const afterPhotoPath = req.file ? `/uploads/${req.file.filename}` : null;
+    const nextDuty = req.body.duty_status === 'Off Duty' ? 'Off Duty' : 'On Duty';
 
+    if (nextDuty === 'Off Duty') {
+      const [inProgress] = await pool.query(
+        "SELECT request_id FROM repair_requests WHERE technician_id = ? AND status = 'In Progress'",
+        [techId]
+      );
+      if (inProgress.length > 0) {
+        return res.status(409).json({
+          message: 'Finish your active In-Progress repair before going Off Duty.',
+        });
+      }
+    }
+
+    await pool.query('UPDATE users SET duty_status = ? WHERE user_id = ?', [
+      nextDuty,
+      techId,
+    ]);
+
+    res.json({
+      message: nextDuty === 'On Duty' ? 'You are now On Duty.' : 'You are now Off Duty.',
+      duty_status: nextDuty,
+    });
+  } catch (err) {
+    console.error('Toggle technician duty status error:', err);
+    res.status(500).json({ message: 'Failed to update duty status.' });
+  }
+};
+
+// @desc    Technician starts on-site visit (Scheduled -> In Progress)
+// @route   PUT /api/technician/jobs/:id/start
+// @access  Private (Technician)
+const startJob = async (req, res) => {
+  try {
+    const techId = req.user.user_id || req.user.id;
     const [[ticket]] = await pool.query(
-      `SELECT r.customer_id, r.appliance_type, r.estimated_cost,
-              p.payment_id, p.total_amount, p.balance
-       FROM repair_requests r
-       LEFT JOIN payments p ON p.request_id = r.request_id
-       WHERE r.request_id = ? AND r.technician_id = ?`,
+      `SELECT request_id, customer_id, appliance_type, status,
+              DATE_FORMAT(scheduled_date, '%Y-%m-%d') AS sched_date
+       FROM repair_requests
+       WHERE request_id = ? AND technician_id = ?`,
       [req.params.id, techId]
     );
 
@@ -321,17 +386,117 @@ const completeJob = async (req, res) => {
       return res.status(404).json({ message: 'Assigned job not found.' });
     }
 
-    const balanceDue = ticket.payment_id
-      ? Number(ticket.balance || 0)
-      : Number(ticket.estimated_cost || 0);
-
-    if (!ticket.payment_id || Number(ticket.total_amount || 0) <= 0 || balanceDue > 0) {
+    const todayLocal = new Date().toLocaleDateString('en-CA');
+    if (ticket.sched_date && ticket.sched_date > todayLocal) {
       return res.status(400).json({
-        message: `Cannot mark Ticket #${req.params.id} as Completed while ₱${balanceDue.toLocaleString('en-PH', { minimumFractionDigits: 2 })} remains unpaid. Ask the admin to record full payment first.`,
+        message: `Cannot start visit before the scheduled date (${ticket.sched_date}).`,
       });
     }
 
     await pool.query(
+      "UPDATE repair_requests SET status = 'In Progress' WHERE request_id = ? AND technician_id = ?",
+      [req.params.id, techId]
+    );
+
+    await createNotification(
+      ticket.customer_id,
+      ticket.request_id,
+      'Technician On-Site — Repair In Progress',
+      `Your technician has started working on your ${ticket.appliance_type} (#${ticket.request_id}).`
+    );
+
+    await logActivity(
+      techId,
+      'Repair Started',
+      'Repair Requests',
+      `Technician started on-site repair for Ticket #${ticket.request_id} (${ticket.appliance_type}).`
+    );
+
+    res.json({ message: 'Visit started — status updated to In Progress.' });
+  } catch (err) {
+    console.error('Start technician job error:', err);
+    res.status(500).json({ message: 'Failed to start job.' });
+  }
+};
+
+// @desc    Technician marks physical work completed & optionally records on-site payment collection
+// @route   PUT /api/technician/jobs/:id/complete
+// @access  Private (Technician)
+const completeJob = async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const techId = req.user.user_id || req.user.id;
+    const {
+      technician_notes,
+      customer_signature,
+      payment_collected,
+      payment_method,
+      payment_reference,
+    } = req.body;
+    const afterPhotoPath = req.file ? `/uploads/${req.file.filename}` : null;
+
+    await conn.beginTransaction();
+
+    const [[ticket]] = await conn.query(
+      `SELECT r.customer_id, r.appliance_type, r.estimated_cost,
+              p.payment_id, p.total_amount, p.amount_paid, p.balance
+       FROM repair_requests r
+       LEFT JOIN payments p ON p.request_id = r.request_id
+       WHERE r.request_id = ? AND r.technician_id = ?`,
+      [req.params.id, techId]
+    );
+
+    if (!ticket) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Assigned job not found.' });
+    }
+
+    const totalCost = Number(
+      ticket.payment_id ? ticket.total_amount : ticket.estimated_cost || 0
+    );
+    const alreadyPaid = Number(ticket.amount_paid || 0);
+    const balanceDue = Math.max(0, totalCost - alreadyPaid);
+
+    if (balanceDue > 0) {
+      const isCollected =
+        payment_collected === true ||
+        payment_collected === 'true' ||
+        payment_collected === '1';
+
+      if (!isCollected) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: `₱${balanceDue.toLocaleString('en-PH', { minimumFractionDigits: 2 })} is still unpaid. Confirm on-site payment collection before completing this job.`,
+        });
+      }
+
+      const method = (payment_method || 'Cash').trim();
+      const noteText = payment_reference?.trim()
+        ? `Collected on-site by technician (${method} • Ref: ${payment_reference.trim()})`
+        : `Collected on-site by technician (${method})`;
+
+      if (ticket.payment_id) {
+        await conn.query(
+          `UPDATE payments
+           SET total_amount = ?,
+               amount_paid = ?,
+               payment_method = ?,
+               payment_status = 'Paid',
+               notes = ?,
+               payment_date = CURRENT_TIMESTAMP
+           WHERE payment_id = ?`,
+          [totalCost, totalCost, method, noteText, ticket.payment_id]
+        );
+      } else {
+        await conn.query(
+          `INSERT INTO payments (request_id, customer_id, total_amount, amount_paid, payment_method, payment_status, notes)
+           VALUES (?, ?, ?, ?, ?, 'Paid', ?)`,
+          [req.params.id, ticket.customer_id, totalCost, totalCost, method, noteText]
+        );
+      }
+    }
+
+    await conn.query(
       `UPDATE repair_requests
        SET status = 'Completed',
            technician_notes = COALESCE(?, technician_notes),
@@ -348,6 +513,8 @@ const completeJob = async (req, res) => {
         techId,
       ]
     );
+
+    await conn.commit();
 
     await createNotification(
       ticket.customer_id,
@@ -371,8 +538,74 @@ const completeJob = async (req, res) => {
 
     res.json({ message: 'Job marked as Completed with 30-day warranty.' });
   } catch (err) {
+    await conn.rollback();
     console.error('Complete technician job error:', err);
-    res.status(500).json({ message: 'Failed to complete job.' });
+    res.status(500).json({
+      message: err.sqlMessage || err.message || 'Failed to complete job.',
+    });
+  } finally {
+    conn.release();
+  }
+};
+
+// @desc    Technician views completed history, ratings, and Cash vs Digital remittance summary
+// @route   GET /api/technician/history
+// @access  Private (Technician)
+const getMyHistory = async (req, res) => {
+  try {
+    const techId = req.user.user_id || req.user.id;
+    const [jobs] = await pool.query(
+      `SELECT r.request_id, r.appliance_type, r.brand_model, r.service_address,
+              r.scheduled_date, r.completed_at, r.warranty_expires_at, r.technician_notes,
+              r.after_photo, r.estimated_cost,
+              u.full_name AS customer_name,
+              p.total_amount, p.amount_paid, p.payment_method, p.payment_status, p.notes AS payment_notes,
+              rev.rating, rev.comment AS review_comment
+       FROM repair_requests r
+       JOIN users u ON r.customer_id = u.user_id
+       LEFT JOIN payments p ON p.request_id = r.request_id
+       LEFT JOIN reviews rev ON rev.request_id = r.request_id
+       WHERE r.technician_id = ? AND r.status = 'Completed'
+       ORDER BY r.completed_at DESC`,
+      [techId]
+    );
+
+    const ratedJobs = jobs.filter((j) => Number(j.rating) > 0);
+    const avgRating =
+      ratedJobs.length > 0
+        ? (
+            ratedJobs.reduce((sum, j) => sum + Number(j.rating), 0) / ratedJobs.length
+          ).toFixed(1)
+        : null;
+
+    let totalCollected = 0;
+    let cashCollected = 0;
+    let digitalCollected = 0;
+
+    jobs.forEach((j) => {
+      const paid = Number(j.amount_paid || 0);
+      totalCollected += paid;
+      if ((j.payment_method || '').toLowerCase() === 'cash') {
+        cashCollected += paid;
+      } else {
+        digitalCollected += paid;
+      }
+    });
+
+    res.json({
+      stats: {
+        completed_count: jobs.length,
+        avg_rating: avgRating,
+        review_count: ratedJobs.length,
+        total_collected: totalCollected,
+        cash_collected: cashCollected,
+        digital_collected: digitalCollected,
+      },
+      jobs,
+    });
+  } catch (err) {
+    console.error('Get technician history error:', err);
+    res.status(500).json({ message: 'Failed to load service history.' });
   }
 };
 
@@ -383,7 +616,7 @@ const getTechnicianJobs = async (req, res) => {
   try {
     const techId = req.params.id;
     const [[tech]] = await pool.query(
-      "SELECT user_id, full_name, specialty, is_available FROM users WHERE user_id = ? AND role = 'technician'",
+      "SELECT user_id, full_name, specialty, is_available, duty_status FROM users WHERE user_id = ? AND role = 'technician'",
       [techId]
     );
 
@@ -410,6 +643,130 @@ const getTechnicianJobs = async (req, res) => {
   }
 };
 
+// @desc    Technician submits on-site inspection / revised itemized quote with required proof photo
+// @route   PUT /api/technician/jobs/:id/quote
+// @access  Private (Technician)
+const submitFieldQuote = async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const techId = req.user.user_id || req.user.id;
+    const rawItems =
+      typeof req.body.items === 'string'
+        ? JSON.parse(req.body.items)
+        : req.body.items;
+    const { diagnostic_notes } = req.body;
+
+    if (!req.file) {
+      return res.status(400).json({
+        message: 'Diagnostic proof photo is required before sending a revised on-site quote.',
+      });
+    }
+
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      return res.status(400).json({ message: 'Add at least one labor or part item.' });
+    }
+
+    const diagnosticPhotoPath = `/uploads/${req.file.filename}`;
+
+    await conn.beginTransaction();
+
+    const [[ticket]] = await conn.query(
+      'SELECT request_id, customer_id, appliance_type, status FROM repair_requests WHERE request_id = ? AND technician_id = ?',
+      [req.params.id, techId]
+    );
+
+    if (!ticket) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Assigned job not found.' });
+    }
+    if (ticket.status === 'Completed') {
+      await conn.rollback();
+      return res.status(400).json({ message: 'Cannot revise quote on a completed job.' });
+    }
+
+    await conn.query('DELETE FROM quotation_items WHERE request_id = ?', [req.params.id]);
+
+    let totalCost = 0;
+    for (const item of rawItems) {
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      const unitPrice = Math.max(0, Number(item.unit_price) || 0);
+      const subtotal = qty * unitPrice;
+      totalCost += subtotal;
+
+      await conn.query(
+        `INSERT INTO quotation_items (request_id, item_type, description, quantity, unit_price, subtotal)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          req.params.id,
+          item.item_type === 'Part' ? 'Part' : 'Labor',
+          (item.description || 'On-site service item').trim(),
+          qty,
+          unitPrice,
+          subtotal,
+        ]
+      );
+    }
+
+    await conn.query(
+      `UPDATE repair_requests
+       SET estimated_cost = ?,
+           status = 'Quoted',
+           technician_notes = COALESCE(?, technician_notes),
+           diagnostic_photo = ?
+       WHERE request_id = ? AND technician_id = ?`,
+      [
+        totalCost,
+        diagnostic_notes?.trim() || null,
+        diagnosticPhotoPath,
+        req.params.id,
+        techId,
+      ]
+    );
+
+    await conn.query(
+      `UPDATE payments
+       SET total_amount = ?,
+           payment_status = CASE WHEN amount_paid >= ? THEN 'Paid' WHEN amount_paid > 0 THEN 'Partial' ELSE 'Unpaid' END
+       WHERE request_id = ?`,
+      [totalCost, totalCost, req.params.id]
+    );
+
+    await conn.commit();
+
+    await createNotification(
+      ticket.customer_id,
+      req.params.id,
+      'Updated On-Site Repair Quote (With Proof)',
+      `Your technician uploaded inspection proof and updated the quote for your ${ticket.appliance_type} (#${req.params.id}) to ₱${totalCost.toLocaleString()}. Please review and approve.`
+    );
+
+    sendUserEmail(
+      pool,
+      ticket.customer_id,
+      `AUSE Updated Repair Quote — Ticket #${req.params.id}`,
+      `Following on-site inspection of your ${ticket.appliance_type} (#${req.params.id}), your technician uploaded diagnostic proof and submitted an updated quotation totaling ₱${totalCost.toLocaleString()}. Please open your AUSE Customer Portal to review the findings and approve the repair.`
+    );
+
+    await logActivity(
+      techId,
+      'On-Site Quote Submitted',
+      'Repair Requests',
+      `Technician submitted revised on-site quote with proof photo (₱${totalCost.toLocaleString()}) for Ticket #${req.params.id}.`
+    );
+
+    res.json({
+      message: 'Updated quote and inspection proof sent to customer for approval.',
+      estimated_cost: totalCost,
+    });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Submit field quote error:', err);
+    res.status(500).json({ message: 'Failed to submit on-site quote.' });
+  } finally {
+    conn.release();
+  }
+};
+
 module.exports = {
   getAllTechnicians,
   createTechnician,
@@ -417,5 +774,9 @@ module.exports = {
   getTechnicianJobs,
   assignTechnician,
   getMyJobs,
+  toggleDutyStatus,
+  startJob,
   completeJob,
+  getMyHistory,
+  submitFieldQuote,
 };

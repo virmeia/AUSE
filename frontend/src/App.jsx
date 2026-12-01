@@ -14,10 +14,12 @@ import CustomerDashboard from './pages/customer/CustomerDashboard';
 import NewRequest from './pages/customer/NewRequest';
 import RequestDetails from './pages/customer/RequestDetails';
 import Profile from './pages/customer/Profile';
-import Appliances from './pages/customer/Appliances'; 
+import Appliances from './pages/customer/Appliances';
 
 // Technician Pages
-import TechnicianJobs from './pages/technician/TechnicianJobs';
+import TechnicianDashboard from './pages/technician/TechnicianDashboard';
+import TechnicianSchedule from './pages/technician/TechnicianSchedule';
+import TechnicianHistory from './pages/technician/TechnicianHistory';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -81,7 +83,10 @@ function App() {
 
           {/* Technician Protected Routes */}
           <Route element={<ProtectedRoute allowedRoles={['technician']} />}>
-            <Route path="/technician/jobs" element={<TechnicianJobs />} />
+            <Route path="/technician/dashboard" element={<TechnicianDashboard />} />
+            <Route path="/technician/schedule" element={<TechnicianSchedule />} />
+            <Route path="/technician/history" element={<TechnicianHistory />} />
+            <Route path="/technician/jobs" element={<Navigate to="/technician/dashboard" replace />} />
           </Route>
 
           {/* Admin Protected Routes */}

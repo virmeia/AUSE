@@ -25,7 +25,7 @@ const Login = () => {
       if (userData?.role === 'admin') {
         navigate('/admin/dashboard');
       } else if (userData?.role === 'technician') {
-        navigate('/technician/jobs');
+        navigate('/technician/dashboard');
       } else {
         navigate('/customer/dashboard');
       }
