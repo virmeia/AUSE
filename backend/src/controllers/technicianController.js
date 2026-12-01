@@ -299,7 +299,7 @@ const getMyJobs = async (req, res) => {
   }
 };
 
-// @desc    Technician marks physical work completed (awaiting payment settlement before final closure if unpaid)
+// @desc    Technician marks physical work completed (enforces full payment settlement first)
 // @route   PUT /api/technician/jobs/:id/complete
 // @access  Private (Technician)
 const completeJob = async (req, res) => {
@@ -309,12 +309,26 @@ const completeJob = async (req, res) => {
     const afterPhotoPath = req.file ? `/uploads/${req.file.filename}` : null;
 
     const [[ticket]] = await pool.query(
-      'SELECT customer_id, appliance_type FROM repair_requests WHERE request_id = ? AND technician_id = ?',
+      `SELECT r.customer_id, r.appliance_type, r.estimated_cost,
+              p.payment_id, p.total_amount, p.balance
+       FROM repair_requests r
+       LEFT JOIN payments p ON p.request_id = r.request_id
+       WHERE r.request_id = ? AND r.technician_id = ?`,
       [req.params.id, techId]
     );
 
     if (!ticket) {
       return res.status(404).json({ message: 'Assigned job not found.' });
+    }
+
+    const balanceDue = ticket.payment_id
+      ? Number(ticket.balance || 0)
+      : Number(ticket.estimated_cost || 0);
+
+    if (!ticket.payment_id || Number(ticket.total_amount || 0) <= 0 || balanceDue > 0) {
+      return res.status(400).json({
+        message: `Cannot mark Ticket #${req.params.id} as Completed while ₱${balanceDue.toLocaleString('en-PH', { minimumFractionDigits: 2 })} remains unpaid. Ask the admin to record full payment first.`,
+      });
     }
 
     await pool.query(
@@ -346,6 +360,13 @@ const completeJob = async (req, res) => {
       ticket.customer_id,
       `AUSE Repair Completed — Ticket #${req.params.id}`,
       `Your ${ticket.appliance_type} repair (#${req.params.id}) has been completed! Your 30-day workmanship warranty is now active. You can download your Official Receipt and leave a review in your AUSE Customer Portal.`
+    );
+
+    await logActivity(
+      techId,
+      'Repair Completed',
+      'Repair Requests',
+      `Technician completed Ticket #${req.params.id} (${ticket.appliance_type}).`
     );
 
     res.json({ message: 'Job marked as Completed with 30-day warranty.' });

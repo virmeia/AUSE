@@ -157,7 +157,7 @@ const getAllCustomers = async (req, res) => {
               COALESCE(SUM(p.amount_paid), 0) AS total_spent
        FROM users u
        LEFT JOIN repair_requests r ON u.user_id = r.customer_id
-       LEFT JOIN payments p ON u.user_id = p.customer_id
+       LEFT JOIN payments p ON r.request_id = p.request_id
        WHERE u.role = 'customer'
        GROUP BY u.user_id
        ORDER BY u.created_at DESC`
@@ -197,7 +197,7 @@ const getActivityLogs = async (req, res) => {
 // 5. DASHBOARD ANALYTICS & EXPORTABLE REPORTS (DATE-RANGE + SQL JOINS & ALIASES)
 // ==========================================
 const getDashboardReports = async (req, res) => {
-  const { start_date, end_date, year } = req.query;
+  const { start_date, end_date, year, month } = req.query;
 
   try {
     // Build optional date filter for repair_requests & payments
@@ -211,6 +211,12 @@ const getDashboardReports = async (req, res) => {
       payWhere += ' AND YEAR(p.payment_date) = ?';
       reqParams.push(Number(year));
       payParams.push(Number(year));
+    }
+    if (month && month !== 'ALL') {
+      reqWhere += ' AND MONTH(r.created_at) = ?';
+      payWhere += ' AND MONTH(p.payment_date) = ?';
+      reqParams.push(Number(month));
+      payParams.push(Number(month));
     }
     if (start_date) {
       reqWhere += ' AND DATE(r.created_at) >= ?';

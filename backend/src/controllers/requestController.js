@@ -229,6 +229,13 @@ const updateRequestStatus = async (req, res) => {
       `Your ${ticket.appliance_type} repair request (#${ticket.request_id}) is now marked as ${status}.`
     );
 
+    await logActivity(
+      req.user.user_id,
+      `Status Updated to ${status}`,
+      'Repair Requests',
+      `Ticket #${req.params.id} (${ticket.appliance_type}) marked as ${status}.`
+    );
+
     res.json({ message: `Request status updated to ${status}.` });
   } catch (error) {
     console.error('Update Status Error:', error);
@@ -458,6 +465,17 @@ const cancelRequest = async (req, res) => {
 // @access  Private
 const getQuotationItems = async (req, res) => {
   try {
+    const [[ticket]] = await pool.query(
+      'SELECT customer_id FROM repair_requests WHERE request_id = ?',
+      [req.params.id]
+    );
+    if (!ticket) {
+      return res.status(404).json({ message: 'Repair request not found.' });
+    }
+    if (req.user.role === 'customer' && ticket.customer_id !== req.user.user_id) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+
     const [items] = await pool.query(
       'SELECT * FROM quotation_items WHERE request_id = ? ORDER BY item_id ASC',
       [req.params.id]
@@ -532,6 +550,13 @@ const saveQuotationItems = async (req, res) => {
         `An itemized quotation totaling ₱${grandTotal.toLocaleString()} is ready for your ${reqRow.appliance_type} (#${requestId}). Log in to your AUSE Customer Portal to review the breakdown.`
       );
     }
+
+    await logActivity(
+      req.user.user_id,
+      'Quotation Issued',
+      'Repair Requests',
+      `Saved itemized quotation totaling ₱${grandTotal.toLocaleString()} for Ticket #${requestId}.`
+    );
 
     await conn.commit();
     res.json({ message: 'Itemized quotation saved.', total: grandTotal });

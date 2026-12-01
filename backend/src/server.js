@@ -4,10 +4,9 @@ const cors = require('cors');
 const path = require('path');
 require('dotenv').config();
 
-// Initialize DB connection & Phase 2 schema
+// Initialize DB connection & Phase 2 schema helper
 require('./config/db');
 const { initPhase2Schema } = require('./config/initDb');
-initPhase2Schema();
 
 // Import Routes
 const authRoutes = require('./routes/authRoutes');
@@ -49,6 +48,9 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
-});
+(async () => {
+  await initPhase2Schema();
+  app.listen(PORT, () => {
+    console.log(`🚀 Server running on http://localhost:${PORT}`);
+  });
+})();
