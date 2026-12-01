@@ -10,6 +10,9 @@ import {
   CalendarClock,
   Lock,
   Clock,
+  SlidersHorizontal,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -42,11 +45,22 @@ const ManageRequests = () => {
   const [paymentTarget, setPaymentTarget] = useState(null);
   const [detailTarget, setDetailTarget] = useState(null);
 
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [loadingCategories, setLoadingCategories] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [deleteCategoryTarget, setDeleteCategoryTarget] = useState(null);
+  const [deletingCategory, setDeletingCategory] = useState(false);
+
   const fetchRequests = async () => {
     setLoading(true);
     try {
       const res = await api.get('/requests');
-      const list = Array.isArray(res.data) ? res.data : res.data?.requests || [];
+      const rawList = Array.isArray(res.data) ? res.data : res.data?.requests || [];
+      const list = Array.from(
+        new Map(rawList.map((item) => [item.request_id, item])).values()
+      );
       setRequests(list);
 
       const ticketParam = searchParams.get('ticket');
@@ -67,6 +81,77 @@ const ManageRequests = () => {
   useEffect(() => {
     fetchRequests();
   }, []);
+
+  const fetchCategories = async () => {
+    setLoadingCategories(true);
+    try {
+      const { data } = await api.get('/services?all=1');
+      setCategories(Array.isArray(data) ? data : []);
+    } catch {
+      toast.error('Failed to load appliance categories.');
+    } finally {
+      setLoadingCategories(false);
+    }
+  };
+
+  const openCategoriesModal = () => {
+    setCategoriesOpen(true);
+    fetchCategories();
+  };
+
+  const handleAddCategory = async (e) => {
+    e.preventDefault();
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    setAddingCategory(true);
+    try {
+      const { data } = await api.post('/services', { name: trimmed });
+      toast.success(data?.message || 'Appliance type added.');
+      setNewCategoryName('');
+      fetchCategories();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to add appliance type.');
+    } finally {
+      setAddingCategory(false);
+    }
+  };
+
+  const handleToggleCategory = async (cat) => {
+    const nextState = !cat.is_available;
+    setCategories((prev) =>
+      prev.map((c) =>
+        c.category_id === cat.category_id ? { ...c, is_available: nextState ? 1 : 0 } : c
+      )
+    );
+    try {
+      await api.put(`/services/${cat.category_id}`, {
+        is_available: nextState,
+      });
+      toast.success(
+        `${cat.name} is now ${nextState ? 'visible' : 'hidden'} in Customer booking.`
+      );
+    } catch {
+      toast.error('Failed to update availability.');
+      fetchCategories();
+    }
+  };
+
+  const confirmDeleteCategory = async () => {
+    if (!deleteCategoryTarget) return;
+    setDeletingCategory(true);
+    try {
+      const { data } = await api.delete(`/services/${deleteCategoryTarget.category_id}`);
+      toast.success(data?.message || `${deleteCategoryTarget.name} removed.`);
+      setCategories((prev) =>
+        prev.filter((c) => c.category_id !== deleteCategoryTarget.category_id)
+      );
+      setDeleteCategoryTarget(null);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to remove appliance type.');
+    } finally {
+      setDeletingCategory(false);
+    }
+  };
 
   const handleStatusChange = async (id, status) => {
     try {
@@ -119,25 +204,37 @@ const ManageRequests = () => {
     <Layout>
       <div className="mx-auto max-w-7xl space-y-6">
         {/* Header & Search Filter Bar */}
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
-              Service Request Queue
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Issue repair quotations, dispatch or reschedule technicians, and close settled jobs.
-            </p>
+        <div className="space-y-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
+                Service Request Queue
+              </h1>
+              <p className="mt-1 text-sm text-slate-500">
+                Issue repair quotations, dispatch or reschedule technicians, and close settled jobs.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={openCategoriesModal}
+              title="Manage supported appliance types shown in Customer booking"
+              className="inline-flex shrink-0 items-center gap-2 self-start rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 sm:self-auto"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Appliance Types
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative w-full sm:w-auto">
+            <div className="relative min-w-60 flex-1 sm:max-w-xs">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search ticket, customer, tech..."
-                className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3.5 pl-9 text-xs font-medium text-slate-900 outline-none focus:border-blue-600 sm:w-56"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3.5 pl-9 text-xs font-medium text-slate-900 outline-none focus:border-blue-600"
               />
             </div>
 
@@ -305,7 +402,6 @@ const ManageRequests = () => {
 
                             {!isClosed && (
                               <>
-                                {/* Step 1: Pending -> Send Quote */}
                                 {isPending && (
                                   <button
                                     type="button"
@@ -317,7 +413,6 @@ const ManageRequests = () => {
                                   </button>
                                 )}
 
-                                {/* Step 2: Quoted -> Edit Quote + Waiting indicator */}
                                 {isQuoted && (
                                   <>
                                     <button
@@ -335,7 +430,6 @@ const ManageRequests = () => {
                                   </>
                                 )}
 
-                                {/* Step 3: Quote Approved -> Dispatch Technician */}
                                 {isReadyToDispatch && (
                                   <>
                                     <button
@@ -360,7 +454,6 @@ const ManageRequests = () => {
                                   </>
                                 )}
 
-                                {/* Step 4: Scheduled / In Progress -> Reschedule + Settle/Complete */}
                                 {isAlreadyScheduled && (
                                   <>
                                     <button
@@ -413,6 +506,142 @@ const ManageRequests = () => {
           </div>
         </div>
       </div>
+
+      {/* Supported Appliance Types Modal */}
+      {categoriesOpen && (
+        <div
+          onClick={() => {
+            setCategoriesOpen(false);
+            setDeleteCategoryTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Supported Appliance Types
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Toggle or remove appliances shown in the Customer repair booking form.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoriesOpen(false);
+                  setDeleteCategoryTarget(null);
+                }}
+                className="text-slate-400 hover:text-slate-900"
+              >
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddCategory} className="mt-4 flex gap-2">
+              <input
+                type="text"
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="e.g., Induction Cooker / Range Hood"
+                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              />
+              <button
+                type="submit"
+                disabled={addingCategory || !newCategoryName.trim()}
+                className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add
+              </button>
+            </form>
+
+            {deleteCategoryTarget && (
+              <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs">
+                <p className="font-bold text-rose-900">
+                  Remove &ldquo;{deleteCategoryTarget.name}&rdquo;?
+                </p>
+                <p className="mt-0.5 text-[11px] text-rose-700">
+                  This will permanently remove this option from the booking dropdown.
+                </p>
+                <div className="mt-2.5 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteCategoryTarget(null)}
+                    className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingCategory}
+                    onClick={confirmDeleteCategory}
+                    className="rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-2xs hover:bg-rose-700 disabled:opacity-60"
+                  >
+                    {deletingCategory ? 'Removing...' : 'Yes, Remove'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4 max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-100">
+              {loadingCategories ? (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  Loading appliance list...
+                </p>
+              ) : categories.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  No appliance categories found.
+                </p>
+              ) : (
+                categories.map((cat) => {
+                  const isActive = Boolean(cat.is_available);
+                  return (
+                    <div
+                      key={cat.category_id}
+                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                    >
+                      <span
+                        className={`font-semibold ${
+                          isActive ? 'text-slate-900' : 'text-slate-400 line-through'
+                        }`}
+                      >
+                        {cat.name}
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCategory(cat)}
+                          className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                            isActive
+                              ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                          }`}
+                        >
+                          {isActive ? 'Active' : 'Hidden'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteCategoryTarget(cat)}
+                          title={`Remove ${cat.name}`}
+                          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {quoteTarget && (
         <ItemizedQuoteModal

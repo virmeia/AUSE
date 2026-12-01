@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Wallet,
@@ -10,6 +10,7 @@ import {
   PieChart,
   FileSpreadsheet,
   TrendingUp,
+  UserCheck,
 } from 'lucide-react';
 import Layout from '../../components/Layout';
 import StatusBadge from '../../components/StatusBadge';
@@ -21,7 +22,6 @@ const formatPHP = (amount) =>
     currency: 'PHP',
   }).format(Number(amount || 0));
 
-/* ── Sequential Blue -> Cyan Gradient Progression (No Black) ─── */
 const APPLIANCE_COLORS = [
   'bg-blue-700',
   'bg-blue-600',
@@ -32,7 +32,6 @@ const APPLIANCE_COLORS = [
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/* ── Smooth Cubic Bezier Wave SVG Helper ───────────────────────── */
 const buildSmoothPath = (points) => {
   if (points.length === 0) return '';
   if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
@@ -49,6 +48,7 @@ const buildSmoothPath = (points) => {
 const AdminDashboard = () => {
   const [requests, setRequests] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
   const [animateCharts, setAnimateCharts] = useState(false);
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState(null);
@@ -57,20 +57,29 @@ const AdminDashboard = () => {
     const loadData = async () => {
       setLoading(true);
       try {
-        const [reqRes, payRes] = await Promise.all([
+        const [reqRes, payRes, techRes] = await Promise.all([
           api.get('/requests'),
           api.get('/admin/payments').catch(() => ({ data: [] })),
+          api.get('/admin/technicians').catch(() => ({ data: [] })),
         ]);
 
-        const reqList = Array.isArray(reqRes.data)
+        const rawReqs = Array.isArray(reqRes.data)
           ? reqRes.data
           : reqRes.data?.requests || [];
+        const reqList = Array.from(
+          new Map(rawReqs.map((r) => [r.request_id || r.id, r])).values()
+        );
+
         const payList = Array.isArray(payRes.data)
           ? payRes.data
           : payRes.data?.payments || [];
+        const techList = Array.isArray(techRes.data)
+          ? techRes.data
+          : techRes.data?.technicians || [];
 
         setRequests(reqList);
         setPayments(payList);
+        setTechnicians(techList);
       } catch (err) {
         console.error('Error syncing dashboard data:', err);
       } finally {
@@ -82,7 +91,6 @@ const AdminDashboard = () => {
     loadData();
   }, []);
 
-  // 1. Synced KPI Calculations
   const totalRevenue = payments.reduce(
     (sum, p) => sum + Number(p.amount_paid || 0),
     0
@@ -101,7 +109,6 @@ const AdminDashboard = () => {
 
   const completedRepairs = requests.filter((r) => r.status === 'Completed').length;
 
-  // 2. Appliance Breakdown
   const applianceCounts = requests.reduce((acc, r) => {
     const key = r.appliance_type || 'Other';
     acc[key] = (acc[key] || 0) + 1;
@@ -117,7 +124,6 @@ const AdminDashboard = () => {
     1
   );
 
-  // 3. Monthly Revenue Collection (Chronologically sorted across Jan–Dec)
   const monthlyMap = payments.reduce((acc, p) => {
     const paid = Number(p.amount_paid || 0);
     if (paid <= 0) return acc;
@@ -136,7 +142,6 @@ const AdminDashboard = () => {
 
   const maxMonthly = Math.max(...monthlyRevenue.map((m) => Number(m.total || 0)), 1);
 
-  // 4. Wave Graph Data: Monthly Logged Tickets vs. Completed Repairs (Jan–Dec for currentYear)
   const currentYear = new Date().getFullYear();
   const yearlyWaveData = MONTHS.map((month, idx) => {
     const logged = requests.filter((r) => {
@@ -150,14 +155,13 @@ const AdminDashboard = () => {
     }).length;
 
     const completed = requests.filter((r) => {
-      const d = r.completed_at || r.updated_at || r.created_at;
-      const parsed = d ? new Date(d) : null;
+      const d = r.created_at ? new Date(r.created_at) : null;
       return (
         r.status === 'Completed' &&
-        parsed &&
-        !Number.isNaN(parsed.getTime()) &&
-        parsed.getFullYear() === currentYear &&
-        parsed.getMonth() === idx
+        d &&
+        !Number.isNaN(d.getTime()) &&
+        d.getFullYear() === currentYear &&
+        d.getMonth() === idx
       );
     }).length;
 
@@ -169,7 +173,6 @@ const AdminDashboard = () => {
     4
   );
 
-  // SVG Wave Geometry
   const svgW = 760;
   const svgH = 210;
   const padL = 36;
@@ -197,7 +200,47 @@ const AdminDashboard = () => {
   const completedLinePath = buildSmoothPath(completedPoints);
   const completedAreaPath = `${completedLinePath} L ${completedPoints[completedPoints.length - 1].x} ${padT + plotH} L ${completedPoints[0].x} ${padT + plotH} Z`;
 
-  /* ── KPI Cards ────────────────── */
+  const technicianStats = useMemo(() => {
+    const map = new Map();
+
+    technicians.forEach((t) => {
+      const id = t.user_id || t.technician_id;
+      if (!id) return;
+      map.set(String(id), {
+        id: String(id),
+        name: t.full_name || 'Technician',
+        specialty: t.specialty || t.specialization || 'General Appliance Tech',
+        activeCount: 0,
+        completedCount: 0,
+      });
+    });
+
+    requests.forEach((r) => {
+      if (!r.technician_id && !r.technician_name) return;
+      const key = r.technician_id ? String(r.technician_id) : r.technician_name;
+      if (!map.has(key)) {
+        map.set(key, {
+          id: key,
+          name: r.technician_name || 'Technician',
+          specialty: 'General Appliance Tech',
+          activeCount: 0,
+          completedCount: 0,
+        });
+      }
+      const entry = map.get(key);
+      if (['Scheduled', 'In Progress'].includes(r.status)) {
+        entry.activeCount += 1;
+      } else if (r.status === 'Completed') {
+        entry.completedCount += 1;
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.activeCount !== b.activeCount) return a.activeCount - b.activeCount;
+      return b.completedCount - a.completedCount;
+    });
+  }, [technicians, requests]);
+
   const kpiCards = [
     {
       label: 'Total Revenue',
@@ -244,7 +287,7 @@ const AdminDashboard = () => {
   return (
     <Layout>
       <div className="mx-auto max-w-7xl space-y-6 selection:bg-cyan-100 selection:text-blue-950">
-        {/* ── Top Welcome & Quick Report Shortcut ─────────────────── */}
+        {/* Top Welcome & Quick Report Shortcut */}
         <div
           className={`flex flex-wrap items-center justify-between gap-4 transition-all duration-500 ease-out ${
             animateCharts ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0'
@@ -268,7 +311,7 @@ const AdminDashboard = () => {
           </Link>
         </div>
 
-        {/* ── 4-Card KPI Grid ─────────────────────────────────────── */}
+        {/* 4-Card KPI Grid */}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
           {kpiCards.map((card, idx) => {
             const Icon = card.icon;
@@ -306,9 +349,8 @@ const AdminDashboard = () => {
           })}
         </div>
 
-        {/* ── Row 2: Monthly Revenue Bar Chart + Appliance Breakdown ─ */}
+        {/* Row 2: Monthly Revenue Bar Chart + Appliance Breakdown */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Monthly Revenue Bar Chart */}
           <div
             style={{ transitionDelay: '240ms' }}
             className={`rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out lg:col-span-7 ${
@@ -325,8 +367,8 @@ const AdminDashboard = () => {
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <span className="hidden items-center gap-1.5 text-[11px] font-bold text-blue-900 sm:inline-flex">
-                  <span className="h-2 w-2 rounded-full bg-blue-800" />
+                <span className="hidden items-center gap-1.5 text-[11px] font-bold text-blue-700 sm:inline-flex">
+                  <span className="h-2 w-2 rounded-full bg-blue-600" />
                   Peak Month
                 </span>
                 <span className="hidden items-center gap-1.5 text-[11px] font-bold text-cyan-600 sm:inline-flex">
@@ -339,10 +381,9 @@ const AdminDashboard = () => {
               </div>
             </div>
 
-            <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-100 bg-slate-50/70 p-4 sm:p-5">
+            <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:p-5">
               {monthlyRevenue.length > 0 ? (
                 <div className="relative flex h-52 min-w-115 items-end justify-between gap-2.5 border-b border-slate-200 pt-7 pb-1">
-                  {/* Subtle Dashed Grid Lines */}
                   <div className="pointer-events-none absolute inset-x-0 top-7 bottom-8 flex flex-col justify-between">
                     <div className="border-b border-dashed border-slate-200" />
                     <div className="border-b border-dashed border-slate-200" />
@@ -364,8 +405,8 @@ const AdminDashboard = () => {
                         <span
                           className={`text-[10px] font-extrabold tracking-tight transition-transform duration-200 group-hover:-translate-y-0.5 ${
                             isPeak
-                              ? 'text-blue-800'
-                              : 'text-slate-600 group-hover:text-blue-600'
+                              ? 'text-blue-700'
+                              : 'text-slate-600 group-hover:text-cyan-600'
                           }`}
                         >
                           ₱{val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val.toLocaleString()}
@@ -380,8 +421,8 @@ const AdminDashboard = () => {
                             title={`${item.month}: ${formatPHP(val)}`}
                             className={`w-full max-w-7 rounded-t-lg transition-all duration-700 ease-out ${
                               isPeak
-                                ? 'bg-blue-800 group-hover:bg-blue-900'
-                                : 'bg-blue-500/85 group-hover:bg-blue-600'
+                                ? 'bg-blue-600 shadow-xs shadow-blue-600/20 group-hover:bg-blue-700'
+                                : 'bg-cyan-500/85 group-hover:bg-cyan-500'
                             }`}
                           />
                         </div>
@@ -389,8 +430,8 @@ const AdminDashboard = () => {
                         <span
                           className={`text-[11px] font-bold transition-colors ${
                             isPeak
-                              ? 'text-blue-800'
-                              : 'text-slate-500 group-hover:text-blue-700'
+                              ? 'text-blue-700'
+                              : 'text-slate-500 group-hover:text-cyan-700'
                           }`}
                         >
                           {item.month}
@@ -407,7 +448,6 @@ const AdminDashboard = () => {
             </div>
           </div>
 
-          {/* Appliance Service Breakdown (Sequential Blue -> Cyan Gradient Progression) */}
           <div
             style={{ transitionDelay: '300ms' }}
             className={`flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out lg:col-span-5 ${
@@ -479,7 +519,7 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        {/* ── Row 3: Wave Area Graph (Solid Blue & Cyan Curves + Hover Tooltips) ── */}
+        {/* Row 3: Wave Area Graph */}
         <div
           style={{ transitionDelay: '360ms' }}
           className={`rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out ${
@@ -531,7 +571,6 @@ const AdminDashboard = () => {
                 </linearGradient>
               </defs>
 
-              {/* Dashed Horizontal Gridlines */}
               {[0, 0.25, 0.5, 0.75, 1].map((ratio, idx) => {
                 const y = padT + plotH - ratio * plotH;
                 const tickVal = Math.round(ratio * maxWaveVal);
@@ -558,11 +597,9 @@ const AdminDashboard = () => {
                 );
               })}
 
-              {/* Area Fills */}
               <path d={loggedAreaPath} fill="url(#loggedWaveGrad)" />
               <path d={completedAreaPath} fill="url(#completedWaveGrad)" />
 
-              {/* Solid Smooth Wave Curves (Blue-600 & Cyan-500) */}
               <path
                 d={completedLinePath}
                 fill="none"
@@ -578,7 +615,6 @@ const AdminDashboard = () => {
                 strokeLinecap="round"
               />
 
-              {/* Hover Vertical Guide Line */}
               {hoveredMonthIdx !== null && (
                 <line
                   x1={loggedPoints[hoveredMonthIdx].x}
@@ -591,7 +627,6 @@ const AdminDashboard = () => {
                 />
               )}
 
-              {/* Data Nodes, Invisible Hover Columns & Month Labels */}
               {loggedPoints.map((pt, idx) => {
                 const compPt = completedPoints[idx];
                 const isHovered = hoveredMonthIdx === idx;
@@ -649,7 +684,6 @@ const AdminDashboard = () => {
                 );
               })}
 
-              {/* Interactive Tooltip Badge */}
               {hoveredMonthIdx !== null && (() => {
                 const item = yearlyWaveData[hoveredMonthIdx];
                 const pt = loggedPoints[hoveredMonthIdx];
@@ -696,84 +730,190 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        {/* ── Recent Repair Requests Table ────────────────────────── */}
+        {/* Row 4: Recent Service Requests + Technician Dispatch Workload */}
         <div
           style={{ transitionDelay: '420ms' }}
-          className={`rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out ${
+          className={`grid grid-cols-1 gap-6 lg:grid-cols-12 transition-all duration-500 ease-out ${
             animateCharts ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
           }`}
         >
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-            <div>
-              <h3 className="text-base font-extrabold text-slate-950">
-                Recent Service Requests
-              </h3>
-              <p className="text-xs text-slate-400">
-                Latest incoming appliance tickets requiring diagnosis or scheduling
-              </p>
+          {/* Recent Repair Requests Table */}
+          <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm lg:col-span-7">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Recent Service Requests
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Latest incoming appliance tickets requiring diagnosis or scheduling
+                </p>
+              </div>
+              <Link
+                to="/admin/requests"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:border-cyan-300 hover:bg-white"
+              >
+                View All
+              </Link>
             </div>
-            <Link
-              to="/admin/requests"
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:border-cyan-300 hover:bg-white"
-            >
-              View All
-            </Link>
-          </div>
 
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-slate-100 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                  <th className="py-3 pr-4">Ticket</th>
-                  <th className="px-4 py-3">Customer</th>
-                  <th className="px-4 py-3">Appliance</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Quoted Fee</th>
-                  <th className="pl-4 py-3 text-right">Preferred Date</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
-                      Syncing dashboard records...
-                    </td>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-slate-100 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    <th className="py-3 pr-3">Ticket</th>
+                    <th className="px-3 py-3">Customer</th>
+                    <th className="px-3 py-3">Appliance</th>
+                    <th className="px-3 py-3">Status</th>
+                    <th className="pl-3 py-3 text-right">Preferred Date</th>
                   </tr>
-                ) : requests.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
-                      No repair requests found.
-                    </td>
-                  </tr>
-                ) : (
-                  requests.slice(0, 6).map((r) => (
-                    <tr
-                      key={r.request_id || r.id}
-                      className="transition-colors hover:bg-slate-50/80"
-                    >
-                      <td className="py-3.5 pr-4 font-bold text-slate-950">
-                        #{r.request_id || r.id}
-                      </td>
-                      <td className="px-4 py-3.5 font-semibold text-slate-900">
-                        {r.customer_name || 'Customer'}
-                      </td>
-                      <td className="px-4 py-3.5 text-slate-600">{r.appliance_type}</td>
-                      <td className="px-4 py-3.5">
-                        <StatusBadge status={r.status} />
-                      </td>
-                      <td className="px-4 py-3.5 font-semibold text-slate-700">
-                        {r.estimated_cost ? formatPHP(r.estimated_cost) : 'Pending Quote'}
-                      </td>
-                      <td className="pl-4 py-3.5 text-right text-slate-500">
-                        {r.preferred_date
-                          ? new Date(r.preferred_date).toLocaleDateString()
-                          : 'Flexible'}
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {loading ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        Syncing dashboard records...
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : requests.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        No repair requests found.
+                      </td>
+                    </tr>
+                  ) : (
+                    requests.slice(0, 6).map((r) => (
+                      <tr
+                        key={r.request_id || r.id}
+                        className="transition-colors hover:bg-slate-50/80"
+                      >
+                        <td className="py-3.5 pr-3 font-bold text-slate-950">
+                          #{r.request_id || r.id}
+                        </td>
+                        <td className="px-3 py-3.5 font-semibold text-slate-900">
+                          {r.customer_name || 'Customer'}
+                        </td>
+                        <td className="px-3 py-3.5 text-slate-600">{r.appliance_type}</td>
+                        <td className="px-3 py-3.5">
+                          <StatusBadge status={r.status} />
+                        </td>
+                        <td className="pl-3 py-3.5 text-right text-slate-500">
+                          {r.preferred_date
+                            ? new Date(r.preferred_date).toLocaleDateString()
+                            : 'Flexible'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Technician Workload & Dispatch Ranking Table */}
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-6 shadow-sm lg:col-span-5">
+            <div>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-950">
+                    Technician Dispatch Readiness
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Ranked by lowest active workload &amp; completed track record
+                  </p>
+                </div>
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                  <UserCheck className="h-4 w-4" />
+                </div>
+              </div>
+
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      <th className="py-3 pr-2">Technician</th>
+                      <th className="px-2 py-3 text-center">Active</th>
+                      <th className="px-2 py-3 text-center">Done</th>
+                      <th className="pl-2 py-3 text-right">Load</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={4} className="py-8 text-center text-slate-400">
+                          Loading technicians...
+                        </td>
+                      </tr>
+                    ) : technicianStats.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-8 text-center text-slate-400">
+                          No technicians registered yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      technicianStats.map((tech, idx) => {
+                        const isRecommended = idx === 0 && tech.activeCount <= 1;
+                        return (
+                          <tr
+                            key={tech.id}
+                            className="transition-colors hover:bg-slate-50/80"
+                          >
+                            <td className="py-3 pr-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-slate-950">
+                                  {tech.name}
+                                </span>
+                                {isRecommended && (
+                                  <span className="rounded-md bg-cyan-50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-cyan-700">
+                                    Best Pick
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400">{tech.specialty}</p>
+                            </td>
+
+                            <td className="px-2 py-3 text-center font-extrabold text-blue-600">
+                              {tech.activeCount}
+                            </td>
+
+                            <td className="px-2 py-3 text-center font-extrabold text-cyan-600">
+                              {tech.completedCount}
+                            </td>
+
+                            <td className="pl-2 py-3 text-right">
+                              <span
+                                className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                  tech.activeCount === 0
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : tech.activeCount <= 2
+                                      ? 'bg-blue-50 text-blue-700'
+                                      : 'bg-amber-50 text-amber-700'
+                                }`}
+                              >
+                                {tech.activeCount === 0
+                                  ? 'Available'
+                                  : tech.activeCount <= 2
+                                    ? 'Moderate'
+                                    : 'Heavy Load'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="mt-4 border-t border-slate-100 pt-3.5">
+              <Link
+                to="/admin/technicians"
+                className="group inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 transition hover:text-cyan-600"
+              >
+                Manage Technician Roster
+                <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </Link>
+            </div>
           </div>
         </div>
       </div>

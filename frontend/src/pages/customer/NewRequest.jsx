@@ -15,7 +15,7 @@ import Layout from '../../components/Layout';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
 
-const APPLIANCE_OPTIONS = [
+const FALLBACK_APPLIANCE_OPTIONS = [
   'Refrigerator',
   'Air Conditioner',
   'Washing Machine',
@@ -26,15 +26,15 @@ const APPLIANCE_OPTIONS = [
   'Other Home Appliance',
 ];
 
-const normalizeApplianceOption = (rawType = '') => {
+const normalizeApplianceOption = (rawType = '', optionsList = FALLBACK_APPLIANCE_OPTIONS) => {
   const clean = String(rawType).trim().toLowerCase();
   if (!clean) return '';
 
-  const exact = APPLIANCE_OPTIONS.find((opt) => opt.toLowerCase() === clean);
+  const exact = optionsList.find((opt) => opt.toLowerCase() === clean);
   if (exact) return exact;
 
   if (clean.includes('microwave') || clean.includes('oven')) {
-    return 'Microwave / Oven';
+    return optionsList.find((o) => o.toLowerCase().includes('microwave')) || rawType;
   }
   if (
     clean.includes('aircon') ||
@@ -42,25 +42,25 @@ const normalizeApplianceOption = (rawType = '') => {
     clean.includes('air conditioner') ||
     clean.includes('ac')
   ) {
-    return 'Air Conditioner';
+    return optionsList.find((o) => o.toLowerCase().includes('air conditioner')) || rawType;
   }
   if (clean.includes('ref') || clean.includes('fridge')) {
-    return 'Refrigerator';
+    return optionsList.find((o) => o.toLowerCase().includes('refrigerator')) || rawType;
   }
   if (clean.includes('wash')) {
-    return 'Washing Machine';
+    return optionsList.find((o) => o.toLowerCase().includes('washing')) || rawType;
   }
   if (clean.includes('fan') || clean.includes('cooler')) {
-    return 'Electric Fan / Air Cooler';
+    return optionsList.find((o) => o.toLowerCase().includes('fan')) || rawType;
   }
   if (clean.includes('tv') || clean.includes('television') || clean.includes('audio')) {
-    return 'Television / Home Audio';
+    return optionsList.find((o) => o.toLowerCase().includes('television')) || rawType;
   }
   if (clean.includes('dispenser') || clean.includes('heater')) {
-    return 'Water Dispenser / Heater';
+    return optionsList.find((o) => o.toLowerCase().includes('dispenser')) || rawType;
   }
 
-  return 'Other Home Appliance';
+  return optionsList.includes('Other Home Appliance') ? 'Other Home Appliance' : rawType;
 };
 
 const NewRequest = () => {
@@ -68,6 +68,7 @@ const NewRequest = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const [applianceOptions, setApplianceOptions] = useState(FALLBACK_APPLIANCE_OPTIONS);
   const [applianceType, setApplianceType] = useState('');
   const [brandModel, setBrandModel] = useState('');
   const [problemDescription, setProblemDescription] = useState('');
@@ -80,27 +81,44 @@ const NewRequest = () => {
   const [selectedApplianceId, setSelectedApplianceId] = useState('');
 
   useEffect(() => {
+    api
+      .get('/services')
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setApplianceOptions(res.data.map((c) => c.name));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (user?.default_address) {
       setServiceAddress((prev) => prev || user.default_address);
     }
   }, [user]);
 
-  const applyAppliancePrefill = useCallback((appliance, showToast = false) => {
-    if (!appliance) return;
-    const normalizedType = normalizeApplianceOption(appliance.appliance_type);
-    setSelectedApplianceId(
-      appliance.appliance_id !== undefined && appliance.appliance_id !== null
-        ? String(appliance.appliance_id)
-        : ''
-    );
-    setApplianceType(normalizedType);
-    setBrandModel(appliance.brand_model || '');
-    if (showToast) {
-      toast.success(`Loaded ${appliance.appliance_type} from My Appliances!`, {
-        id: 'appliance-quick-fill',
-      });
-    }
-  }, []);
+  const applyAppliancePrefill = useCallback(
+    (appliance, showToast = false) => {
+      if (!appliance) return;
+      const normalizedType = normalizeApplianceOption(
+        appliance.appliance_type,
+        applianceOptions
+      );
+      setSelectedApplianceId(
+        appliance.appliance_id !== undefined && appliance.appliance_id !== null
+          ? String(appliance.appliance_id)
+          : ''
+      );
+      setApplianceType(normalizedType);
+      setBrandModel(appliance.brand_model || '');
+      if (showToast) {
+        toast.success(`Loaded ${appliance.appliance_type} from My Appliances!`, {
+          id: 'appliance-quick-fill',
+        });
+      }
+    },
+    [applianceOptions]
+  );
 
   useEffect(() => {
     const prefill = location.state?.prefillAppliance;
@@ -287,7 +305,7 @@ const NewRequest = () => {
                   <option value="" disabled>
                     Select an appliance
                   </option>
-                  {APPLIANCE_OPTIONS.map((item) => (
+                  {applianceOptions.map((item) => (
                     <option key={item} value={item} className="text-slate-800">
                       {item}
                     </option>
@@ -298,7 +316,7 @@ const NewRequest = () => {
 
             <div>
               <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Brand & Model (Optional)
+                Brand &amp; Model (Optional)
               </label>
               <input
                 type="text"

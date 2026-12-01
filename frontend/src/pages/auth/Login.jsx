@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import PublicNavbar from '../../components/PublicNavbar';
+import AuthPanel from '../../components/AuthPanel';
 import auseLogo from '../../assets/ause-logo.png';
 
 const Login = () => {
@@ -47,23 +48,28 @@ const Login = () => {
       <PublicNavbar />
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
-        <div className="w-full max-w-md rounded-3xl border border-white/90 bg-white/95 p-8 shadow-xl shadow-blue-950/5 backdrop-blur-md sm:p-10">
+        <div className="w-full max-w-4xl overflow-hidden rounded-3xl border border-white/90 bg-white/95 shadow-xl shadow-blue-950/5 backdrop-blur-md md:grid md:grid-cols-2">
+          <AuthPanel
+            title="Your repairs, all in one portal."
+            subtitle="Track your requests, approve quotes, and follow your technician visit."
+          />
+          <div className="p-8 sm:p-10">
           <div className="text-center">
             <img
               src={auseLogo}
               alt="AUSE Logo"
-              className="mx-auto mb-3 h-11 w-auto object-contain"
+              className="mx-auto mb-3 h-11 w-auto object-contain md:hidden"
             />
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
-              Welcome back
+              Welcome back!
             </h1>
-            <p className="mt-1.5 text-xs text-slate-500">
+            <p className="mt-1.5 text-sm text-slate-500">
               Sign in to access your AUSE service portal.
             </p>
           </div>
 
           {error && (
-            <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+            <div role="alert" className="mt-6 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
               <span>{error}</span>
             </div>
@@ -71,35 +77,39 @@ const Login = () => {
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-slate-700">
                 Email Address
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pr-4 pl-10 text-xs text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pr-4 pl-10 text-base text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15 sm:text-sm"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <label htmlFor="password" className="mb-1.5 block text-sm font-semibold text-slate-700">
                 Password
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pr-10 pl-10 text-xs text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pr-10 pl-10 text-base text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15 sm:text-sm"
                 />
                 <button
                   type="button"
@@ -119,14 +129,14 @@ const Login = () => {
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-5 py-3 text-xs font-bold text-white shadow-md shadow-blue-600/20 transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-5 py-3 text-sm font-bold text-white shadow-md shadow-blue-600/20 transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? 'Signing in...' : 'Sign In'}
-              {!loading && <ArrowRight className="h-4 w-4" />}
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
             </button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-slate-500">
+          <p className="mt-6 text-center text-sm text-slate-500">
             Don&apos;t have an account yet?{' '}
             <Link
               to="/register"
@@ -135,6 +145,7 @@ const Login = () => {
               Create an account
             </Link>
           </p>
+        </div>
         </div>
       </main>
     </div>

@@ -6,6 +6,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 // Public Pages
 import LandingPage from './pages/public/LandingPage';
 import LegalAgreement from './pages/public/LegalAgreement';
+import DataPrivacy from './pages/public/DataPrivacy';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 
@@ -69,6 +70,7 @@ function App() {
           {/* Public Routes */}
           <Route path="/" element={<LandingPage />} />
           <Route path="/legal" element={<LegalAgreement />} />
+          <Route path="/privacy" element={<DataPrivacy />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
 

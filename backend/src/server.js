@@ -16,6 +16,7 @@ const inquiryRoutes = require('./routes/inquiryRoutes');
 const technicianRoutes = require('./routes/technicianRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const applianceRoutes = require('./routes/applianceRoutes');
+const serviceRoutes = require('./routes/serviceRoutes');
 
 const app = express();
 
@@ -40,6 +41,7 @@ app.use('/api/inquiries', inquiryRoutes);
 app.use('/api/technician', technicianRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/appliances', applianceRoutes);
+app.use('/api/services', serviceRoutes);
 
 // Global error handler
 app.use((err, req, res, next) => {
