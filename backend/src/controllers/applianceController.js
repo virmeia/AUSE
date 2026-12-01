@@ -49,6 +49,44 @@ const addAppliance = async (req, res) => {
   }
 };
 
+// @desc    Update a saved appliance
+// @route   PUT /api/appliances/:id
+// @access  Private (Customer)
+const updateAppliance = async (req, res) => {
+  try {
+    const { appliance_type, brand_model, serial_number, purchase_year } = req.body;
+    if (!appliance_type || !(brand_model || '').trim()) {
+      return res.status(400).json({ message: 'Appliance type and brand/model are required.' });
+    }
+
+    const [result] = await pool.query(
+      `UPDATE customer_appliances
+       SET appliance_type = ?,
+           brand_model = ?,
+           serial_number = ?,
+           purchase_year = COALESCE(?, purchase_year)
+       WHERE appliance_id = ? AND customer_id = ?`,
+      [
+        appliance_type.trim(),
+        brand_model.trim(),
+        (serial_number || '').trim() || null,
+        purchase_year ? String(purchase_year).trim() : null,
+        req.params.id,
+        req.user.user_id,
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Saved appliance not found.' });
+    }
+
+    res.json({ message: 'Appliance updated.' });
+  } catch (err) {
+    console.error('Update appliance error:', err);
+    res.status(500).json({ message: 'Failed to update appliance.' });
+  }
+};
+
 // @desc    Delete a saved appliance
 // @route   DELETE /api/appliances/:id
 // @access  Private (Customer)
@@ -68,4 +106,4 @@ const deleteAppliance = async (req, res) => {
   }
 };
 
-module.exports = { getMyAppliances, addAppliance, deleteAppliance };
+module.exports = { getMyAppliances, addAppliance, updateAppliance, deleteAppliance };
