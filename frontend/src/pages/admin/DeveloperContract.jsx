@@ -4,7 +4,21 @@ import Layout from '../../components/Layout';
 const DeveloperContract = () => {
   return (
     <Layout>
-      <div className="mx-auto max-w-4xl space-y-6">
+      <style>{`
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+          body {
+            background: #ffffff !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+        }
+      `}</style>
+
+      <div className="mx-auto max-w-4xl space-y-6 print:max-w-none print:space-y-0">
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
@@ -18,30 +32,30 @@ const DeveloperContract = () => {
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:from-blue-800 hover:to-blue-600"
           >
             <Printer className="h-4 w-4" />
-            Print Contract
+            Export 1-Page PDF / Print
           </button>
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
-          <div className="flex items-center gap-3 border-b border-slate-200 pb-6">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-white">
-              <Scale className="h-5 w-5" />
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10 print:rounded-none print:border-0 print:p-2 print:shadow-none">
+          <div className="flex items-center gap-3 border-b border-slate-200 pb-6 print:pb-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-white print:h-9 print:w-9 print:rounded-xl">
+              <Scale className="h-5 w-5 print:h-4 print:w-4" />
             </div>
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
-                Internal Governance & Legal Record
+              <p className="text-xs font-bold uppercase tracking-wider text-blue-600 print:text-[10px]">
+                Internal Governance &amp; Legal Record
               </p>
-              <h2 className="text-xl font-extrabold text-slate-950 sm:text-2xl">
-                Software Development & System Turnover Agreement
+              <h2 className="text-xl font-extrabold text-slate-950 sm:text-2xl print:text-lg">
+                Software Development &amp; System Turnover Agreement
               </h2>
             </div>
           </div>
 
-          <div className="mt-6 space-y-5 text-sm leading-relaxed text-slate-700">
-            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950">
+          <div className="mt-6 space-y-5 text-sm leading-relaxed text-slate-700 print:mt-3 print:space-y-2.5 print:text-[11px] print:leading-snug">
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950 print:p-2.5 print:text-[10.5px]">
               <strong>Contract Reference No.:</strong> AUSE-DEV-2026-001 •{' '}
               <strong>Governing Jurisdiction:</strong> Caloocan City, Metro Manila, Republic of the Philippines
             </div>
@@ -52,10 +66,10 @@ const DeveloperContract = () => {
               by and between:
             </p>
 
-            <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-2 print:grid-cols-2 print:gap-3 print:p-2.5 print:text-[10.5px]">
               <div>
                 <span className="font-bold uppercase text-slate-400">Client Organization</span>
-                <p className="mt-1 text-sm font-extrabold text-slate-950">
+                <p className="mt-1 text-sm font-extrabold text-slate-950 print:mt-0.5 print:text-xs">
                   AUSE Home Appliance Services Corp.
                 </p>
                 <p className="text-slate-600">
@@ -66,24 +80,24 @@ const DeveloperContract = () => {
                 <span className="font-bold uppercase text-slate-400">
                   Lead System Developer
                 </span>
-                <p className="mt-1 text-sm font-extrabold text-slate-950">
+                <p className="mt-1 text-sm font-extrabold text-slate-950 print:mt-0.5 print:text-xs">
                   May T. Corto
                 </p>
                 <p className="text-slate-600">
-                  Full-Stack Software & Systems Developer (React, Node.js, Express & MySQL)
+                  Full-Stack Software &amp; Systems Developer (React, Node.js, Express &amp; MySQL)
                 </p>
               </div>
             </div>
 
-            <section className="space-y-2">
-              <h3 className="text-base font-extrabold text-slate-950">
-                Article I — Scope of Work & System Deliverables
+            <section className="space-y-2 print:space-y-1">
+              <h3 className="text-base font-extrabold text-slate-950 print:text-xs">
+                Article I — Scope of Work &amp; System Deliverables
               </h3>
               <p>
                 The Developer agrees to architect, build, test, and turn over the{' '}
                 <strong>AUSE Appliance Repair Management System</strong>, encompassing:
               </p>
-              <ul className="ml-5 list-disc space-y-1 text-slate-600">
+              <ul className="ml-5 list-disc space-y-1 text-slate-600 print:space-y-0.5">
                 <li>
                   Role-Based Customer, Technician, and Administrator Web Portals secured with JWT authentication.
                 </li>
@@ -99,9 +113,9 @@ const DeveloperContract = () => {
               </ul>
             </section>
 
-            <section className="space-y-2">
-              <h3 className="text-base font-extrabold text-slate-950">
-                Article II — Intellectual Property & Turnover
+            <section className="space-y-2 print:space-y-1">
+              <h3 className="text-base font-extrabold text-slate-950 print:text-xs">
+                Article II — Intellectual Property &amp; Turnover
               </h3>
               <p>
                 Upon formal system acceptance and turnover, operational rights to the deployed AUSE
@@ -111,9 +125,9 @@ const DeveloperContract = () => {
               </p>
             </section>
 
-            <section className="space-y-2">
-              <h3 className="text-base font-extrabold text-slate-950">
-                Article III — Confidentiality, Maintenance & Support
+            <section className="space-y-2 print:space-y-1">
+              <h3 className="text-base font-extrabold text-slate-950 print:text-xs">
+                Article III — Confidentiality, Maintenance &amp; Support
               </h3>
               <p>
                 Both parties shall safeguard customer personal data, billing records, and system
@@ -123,9 +137,9 @@ const DeveloperContract = () => {
               </p>
             </section>
 
-            <section className="space-y-2">
-              <h3 className="text-base font-extrabold text-slate-950">
-                Article IV — Acceptance & Entire Agreement
+            <section className="space-y-2 print:space-y-1">
+              <h3 className="text-base font-extrabold text-slate-950 print:text-xs">
+                Article IV — Acceptance &amp; Entire Agreement
               </h3>
               <p>
                 This Agreement constitutes the complete understanding between the Client and the
@@ -136,29 +150,29 @@ const DeveloperContract = () => {
             </section>
 
             {/* Signature Blocks */}
-            <div className="mt-8 grid grid-cols-1 gap-8 border-t border-slate-200 pt-6 sm:grid-cols-2">
+            <div className="mt-8 grid grid-cols-1 gap-8 border-t border-slate-200 pt-6 sm:grid-cols-2 print:mt-4 print:grid-cols-2 print:gap-6 print:pt-4">
               <div>
-                <p className="text-xs font-semibold uppercase text-slate-400">
+                <p className="text-xs font-semibold uppercase text-slate-400 print:text-[10px]">
                   Authorized Client Representative:
                 </p>
-                <div className="mt-8 flex items-center gap-1.5 border-b border-slate-400 pb-1 font-extrabold text-slate-950">
-                  <Wrench className="h-4 w-4 text-blue-600" />
-                  Engr. Roberto M. Santos
+                <div className="mt-8 flex items-center gap-1.5 border-b border-slate-400 pb-1 font-extrabold text-slate-950 print:mt-6 print:text-xs">
+                  <Wrench className="h-4 w-4 text-blue-600 print:h-3.5 print:w-3.5" />
+                  Mr. Marvin S. Rivera
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-500 print:text-[10px]">
                   Operations Director, AUSE Home Appliance Services Corp.
                 </p>
               </div>
 
               <div>
-                <p className="text-xs font-semibold uppercase text-slate-400">
+                <p className="text-xs font-semibold uppercase text-slate-400 print:text-[10px]">
                   System Developer:
                 </p>
-                <div className="mt-8 flex items-center gap-1.5 border-b border-slate-400 pb-1 font-extrabold text-slate-950">
-                  <CheckCircle2 className="h-4 w-4 text-blue-600" />
+                <div className="mt-8 flex items-center gap-1.5 border-b border-slate-400 pb-1 font-extrabold text-slate-950 print:mt-6 print:text-xs">
+                  <CheckCircle2 className="h-4 w-4 text-blue-600 print:h-3.5 print:w-3.5" />
                   May T. Corto
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-500 print:text-[10px]">
                   Lead Full-Stack Developer, AUSE System
                 </p>
               </div>

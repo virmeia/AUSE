@@ -6,20 +6,27 @@ import api from '../api/axios';
 const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
   const [items, setItems] = useState([
     {
-      item_type: 'Diagnostic Fee',
-      description: 'On-site inspection & troubleshooting',
+      item_type: 'Labor',
+      description: '',
       quantity: 1,
-      unit_price: 350,
+      unit_price: '',
     },
   ]);
-  const [adminNotes, setAdminNotes] = useState(request?.admin_notes || '');
-  const [needsOnSiteCheck, setNeedsOnSiteCheck] = useState(false);
+  const [adminNotes, setAdminNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!request) return;
     setAdminNotes(request.admin_notes || '');
-    setNeedsOnSiteCheck(false);
+    setItems([
+      {
+        item_type: 'Labor',
+        description: '',
+        quantity: 1,
+        unit_price: '',
+      },
+    ]);
+
     api
       .get(`/requests/${request.request_id}/quotation-items`)
       .then((res) => {
@@ -32,19 +39,18 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
 
   if (!request) return null;
 
-  const handleToggleOnSiteCheck = (checked) => {
-    setNeedsOnSiteCheck(checked);
-    if (checked) {
-      setItems([
-        {
-          item_type: 'Diagnostic Fee',
-          description: 'On-Site Physical Checkup & Hardware Diagnostics',
-          quantity: 1,
-          unit_price: 350,
-        },
-      ]);
+  const applyInspectionPreset = () => {
+    setItems([
+      {
+        item_type: 'Diagnostic Fee',
+        description: 'On-site physical checkup & diagnostics',
+        quantity: 1,
+        unit_price: 350,
+      },
+    ]);
+    if (!adminNotes.trim()) {
       setAdminNotes(
-        'Requires physical on-site inspection and diagnostic testing by our technician. Final repair scope and parts cost will be confirmed upon inspection.'
+        'Requires on-site physical inspection by our technician. Final repair scope and parts cost will be confirmed upon checkup.'
       );
     }
   };
@@ -52,7 +58,7 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
   const addRow = () => {
     setItems((prev) => [
       ...prev,
-      { item_type: 'Part', description: '', quantity: 1, unit_price: 0 },
+      { item_type: 'Part', description: '', quantity: 1, unit_price: '' },
     ]);
   };
 
@@ -80,7 +86,11 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
     setSaving(true);
     try {
       await api.put(`/requests/${request.request_id}/quotation-items`, {
-        items,
+        items: items.map((it) => ({
+          ...it,
+          quantity: Math.max(1, Number(it.quantity) || 1),
+          unit_price: Math.max(0, Number(it.unit_price) || 0),
+        })),
         admin_notes: adminNotes,
         status: 'Quoted',
       });
@@ -97,11 +107,11 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/40 p-4 backdrop-blur-xs sm:items-center"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl sm:p-8"
+        className="my-auto w-full max-w-2xl rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl sm:p-7"
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2.5">
@@ -126,7 +136,7 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="mt-5 space-y-4">
+        <form onSubmit={handleSave} className="mt-4 space-y-4">
           {request.problem_description && (
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3.5 text-xs text-slate-600">
               <span className="font-bold text-slate-900">Reported Issue: </span>
@@ -134,40 +144,20 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
             </div>
           )}
 
-          {/* Quick-Fill Preset for On-Site Inspection */}
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs text-blue-950">
-            <input
-              type="checkbox"
-              checked={needsOnSiteCheck}
-              onChange={(e) => handleToggleOnSiteCheck(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-blue-400 text-blue-600 focus:ring-blue-600"
-            />
-            <div>
-              <span className="flex items-center gap-1 font-bold">
-                <Stethoscope className="h-3.5 w-3.5 text-blue-600" />
-                Requires On-Site Physical Inspection First
-              </span>
-              <span className="mt-0.5 block text-[11px] text-blue-800/80">
-                Auto-fills initial checkup notes and ₱350 diagnostic fee when the exact issue cannot be
-                identified without inspecting the unit in person.
-              </span>
-            </div>
-          </label>
-
-          <div className="max-h-60 space-y-2.5 overflow-y-auto pr-1">
+          <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
             {items.map((item, idx) => (
               <div
                 key={idx}
-                className="grid grid-cols-12 items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-2.5"
+                className="grid grid-cols-12 items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-2"
               >
                 <select
                   value={item.item_type}
                   onChange={(e) => updateRow(idx, 'item_type', e.target.value)}
-                  className="col-span-3 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
+                  className="col-span-3 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 sm:col-span-2"
                 >
-                  <option value="Part">Part</option>
                   <option value="Labor">Labor</option>
-                  <option value="Diagnostic Fee">Diagnostic</option>
+                  <option value="Part">Part</option>
+                  <option value="Diagnostic Fee">Checkup</option>
                   <option value="Other">Other</option>
                 </select>
 
@@ -177,7 +167,7 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
                   placeholder="Description (e.g. Dual Run Capacitor)"
                   value={item.description}
                   onChange={(e) => updateRow(idx, 'description', e.target.value)}
-                  className="col-span-5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-600"
+                  className="col-span-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 sm:col-span-6"
                 />
 
                 <input
@@ -186,7 +176,7 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
                   required
                   value={item.quantity}
                   onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
-                  className="col-span-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-center text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
+                  className="col-span-4 rounded-xl border border-slate-200 bg-white px-2 py-2 text-center text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 sm:col-span-1"
                 />
 
                 <input
@@ -197,14 +187,14 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
                   placeholder="₱ Price"
                   value={item.unit_price}
                   onChange={(e) => updateRow(idx, 'unit_price', e.target.value)}
-                  className="col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-right text-xs font-bold text-slate-900 outline-none focus:border-blue-600"
+                  className="col-span-6 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-right text-xs font-bold text-slate-900 outline-none focus:border-blue-600 sm:col-span-2"
                 />
 
                 <button
                   type="button"
                   onClick={() => removeRow(idx)}
                   disabled={items.length === 1}
-                  className="col-span-1 flex justify-center text-slate-400 hover:text-rose-600 disabled:opacity-30"
+                  className="col-span-2 flex justify-center text-slate-400 hover:text-rose-600 disabled:opacity-30 sm:col-span-1"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -212,15 +202,26 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
             ))}
           </div>
 
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={addRow}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-600 transition hover:bg-blue-100"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Line Item
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={addRow}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3 py-2 text-xs font-bold text-blue-600 transition hover:bg-blue-100"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Line Item
+              </button>
+
+              <button
+                type="button"
+                onClick={applyInspectionPreset}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              >
+                <Stethoscope className="h-3.5 w-3.5 text-blue-600" />
+                ₱350 Inspection Fee Preset
+              </button>
+            </div>
 
             <div className="text-right">
               <span className="text-xs font-semibold text-slate-500">Total Estimate: </span>
@@ -239,7 +240,7 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
               value={adminNotes}
               onChange={(e) => setAdminNotes(e.target.value)}
               placeholder="Explain root cause, parts needed, and warranty coverage..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
             />
           </div>
 

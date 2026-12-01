@@ -64,10 +64,12 @@ const getAllPayments = async (req, res) => {
        FROM payments p
        JOIN repair_requests r ON p.request_id = r.request_id
        JOIN users u ON p.customer_id = u.user_id
+       WHERE !(r.status = 'Cancelled' AND COALESCE(p.amount_paid, 0) <= 0)
        ORDER BY p.payment_date DESC`
     );
     res.json(rows);
   } catch (error) {
+    console.error('Get All Payments Error:', error);
     res.status(500).json({ message: 'Server error fetching payment records.' });
   }
 };
@@ -132,14 +134,13 @@ const recordPayment = async (req, res) => {
       `Recorded ₱${paid.toLocaleString()} (${payment_status} via ${payment_method || 'Cash'}) for Ticket #${ticket.request_id}.`
     );
 
-    const emailSent = await buildAndSendReceiptEmail(ticket.request_id);
+    buildAndSendReceiptEmail(ticket.request_id).catch((err) =>
+      console.error('Receipt email error:', err.message)
+    );
 
     res.status(201).json({
-      message: emailSent
-        ? `Payment saved (${payment_status}) and Official Receipt emailed to customer.`
-        : `Payment saved and marked as ${payment_status}.`,
+      message: `Payment saved (${payment_status}) and Official Receipt queued for email.`,
       payment_status,
-      emailSent,
     });
   } catch (error) {
     res.status(500).json({ message: 'Server error saving payment record.' });

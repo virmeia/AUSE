@@ -197,7 +197,7 @@ const AdminDashboard = () => {
   const completedLinePath = buildSmoothPath(completedPoints);
   const completedAreaPath = `${completedLinePath} L ${completedPoints[completedPoints.length - 1].x} ${padT + plotH} L ${completedPoints[0].x} ${padT + plotH} Z`;
 
-  /* ── KPI Cards (Cobalt, Cyan, Amber, Emerald) ────────────────── */
+  /* ── KPI Cards ────────────────── */
   const kpiCards = [
     {
       label: 'Total Revenue',
@@ -206,7 +206,8 @@ const AdminDashboard = () => {
       icon: Wallet,
       iconBg: 'bg-blue-600 shadow-blue-600/20',
       subColor: 'text-blue-600',
-      ringHover: 'hover:border-cyan-200',
+      ringHover: 'hover:border-blue-300',
+      to: '/admin/payments',
     },
     {
       label: 'Total Requests',
@@ -215,16 +216,18 @@ const AdminDashboard = () => {
       icon: Wrench,
       iconBg: 'bg-cyan-500 shadow-cyan-500/20',
       subColor: 'text-cyan-600',
-      ringHover: 'hover:border-blue-200',
+      ringHover: 'hover:border-cyan-300',
+      to: '/admin/requests',
     },
     {
       label: 'Active & Pending',
       value: activeQueueCount,
       sub: 'Awaiting quote, dispatch, or repair',
       icon: Clock,
-      iconBg: 'bg-amber-400 text-slate-950 shadow-amber-400/25',
+      iconBg: 'bg-amber-400 text-white shadow-amber-400/25',
       subColor: 'text-amber-600',
-      ringHover: 'hover:border-amber-200',
+      ringHover: 'hover:border-amber-300',
+      to: '/admin/requests',
     },
     {
       label: 'Completed Repairs',
@@ -233,7 +236,8 @@ const AdminDashboard = () => {
       icon: CheckCircle2,
       iconBg: 'bg-emerald-500 shadow-emerald-500/20',
       subColor: 'text-emerald-600',
-      ringHover: 'hover:border-emerald-200',
+      ringHover: 'hover:border-emerald-300',
+      to: '/admin/requests',
     },
   ];
 
@@ -269,10 +273,11 @@ const AdminDashboard = () => {
           {kpiCards.map((card, idx) => {
             const Icon = card.icon;
             return (
-              <div
+              <Link
                 key={card.label}
+                to={card.to}
                 style={{ transitionDelay: `${idx * 75}ms` }}
-                className={`group flex items-center justify-between rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all duration-500 ease-out hover:-translate-y-1 hover:shadow-md ${
+                className={`group flex items-center justify-between rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-md ${
                   card.ringHover
                 } ${
                   animateCharts ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
@@ -285,8 +290,9 @@ const AdminDashboard = () => {
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
                     {loading ? '—' : card.value}
                   </p>
-                  <p className={`mt-1 text-[11px] font-semibold ${card.subColor}`}>
+                  <p className={`mt-1 inline-flex items-center gap-1 text-[11px] font-semibold ${card.subColor}`}>
                     {card.sub}
+                    <ArrowUpRight className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
                   </p>
                 </div>
 
@@ -295,7 +301,7 @@ const AdminDashboard = () => {
                 >
                   <Icon className="h-5 w-5" />
                 </div>
-              </div>
+              </Link>
             );
           })}
         </div>
@@ -333,9 +339,9 @@ const AdminDashboard = () => {
               </div>
             </div>
 
-            <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50/70 p-5">
+            <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-100 bg-slate-50/70 p-4 sm:p-5">
               {monthlyRevenue.length > 0 ? (
-                <div className="relative flex h-52 items-end justify-between gap-2 border-b border-slate-200 pt-7 pb-1">
+                <div className="relative flex h-52 min-w-115 items-end justify-between gap-2.5 border-b border-slate-200 pt-7 pb-1">
                   {/* Subtle Dashed Grid Lines */}
                   <div className="pointer-events-none absolute inset-x-0 top-7 bottom-8 flex flex-col justify-between">
                     <div className="border-b border-dashed border-slate-200" />
@@ -353,20 +359,18 @@ const AdminDashboard = () => {
                     return (
                       <div
                         key={item.month || idx}
-                        className="group relative z-10 flex h-full flex-1 flex-col items-center justify-end gap-2"
+                        className="group relative z-10 flex h-full min-w-9 flex-1 flex-col items-center justify-end gap-2"
                       >
-                        {/* Value Label */}
                         <span
                           className={`text-[10px] font-extrabold tracking-tight transition-transform duration-200 group-hover:-translate-y-0.5 ${
                             isPeak
-                              ? 'text-blue-900'
-                              : 'text-slate-700 group-hover:text-blue-600'
+                              ? 'text-blue-800'
+                              : 'text-slate-600 group-hover:text-blue-600'
                           }`}
                         >
                           ₱{val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val.toLocaleString()}
                         </span>
 
-                        {/* Animated Gradient Bar (Dark Blue Peak -> Blue/Cyan Standard) */}
                         <div className="flex h-36 w-full items-end justify-center">
                           <div
                             style={{
@@ -374,19 +378,18 @@ const AdminDashboard = () => {
                               transitionDelay: `${idx * 45}ms`,
                             }}
                             title={`${item.month}: ${formatPHP(val)}`}
-                            className={`w-full max-w-7.5 rounded-t-lg transition-all duration-700 ease-out group-hover:brightness-105 ${
+                            className={`w-full max-w-7 rounded-t-lg transition-all duration-700 ease-out ${
                               isPeak
-                                ? 'bg-linear-to-t from-blue-900 via-blue-700 to-cyan-500 shadow-sm shadow-blue-900/20'
-                                : 'bg-linear-to-t from-blue-600 to-cyan-400 shadow-xs shadow-blue-600/15'
+                                ? 'bg-blue-800 group-hover:bg-blue-900'
+                                : 'bg-blue-500/85 group-hover:bg-blue-600'
                             }`}
                           />
                         </div>
 
-                        {/* Month Label */}
                         <span
                           className={`text-[11px] font-bold transition-colors ${
                             isPeak
-                              ? 'text-blue-900'
+                              ? 'text-blue-800'
                               : 'text-slate-500 group-hover:text-blue-700'
                           }`}
                         >

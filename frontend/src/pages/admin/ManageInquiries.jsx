@@ -10,6 +10,9 @@ import {
   Search,
   Trash2,
   AlertTriangle,
+  Award,
+  Wrench,
+  UserCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -17,20 +20,25 @@ import api from '../../api/axios';
 
 const ManageInquiries = () => {
   const [inquiries, setInquiries] = useState([]);
+  const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('Inquiry'); // 'Inquiry' | 'Feedback'
+  const [activeTab, setActiveTab] = useState('Inquiry'); // 'Inquiry' | 'Feedback' | 'Reviews'
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchInquiries = async () => {
+  const fetchData = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/inquiries');
-      setInquiries(res.data || []);
+      const [inqRes, revRes] = await Promise.all([
+        api.get('/inquiries'),
+        api.get('/reviews').catch(() => ({ data: [] })),
+      ]);
+      setInquiries(Array.isArray(inqRes.data) ? inqRes.data : []);
+      setReviews(Array.isArray(revRes.data) ? revRes.data : revRes.data?.reviews || []);
     } catch (err) {
-      console.error('Failed to fetch inquiries:', err);
+      console.error('Failed to fetch inbox:', err);
       toast.error('Failed to load inbox.');
     } finally {
       setLoading(false);
@@ -38,14 +46,14 @@ const ManageInquiries = () => {
   };
 
   useEffect(() => {
-    fetchInquiries();
+    fetchData();
   }, []);
 
   const updateInquiry = async (id, payload, successMsg) => {
     try {
       await api.put(`/inquiries/${id}`, payload);
       if (successMsg) toast.success(successMsg);
-      fetchInquiries();
+      fetchData();
     } catch {
       toast.error('Failed to update record.');
     }
@@ -58,7 +66,7 @@ const ManageInquiries = () => {
       await api.delete(`/inquiries/${deleteTarget.inquiry_id}`);
       toast.success(`${deleteTarget.category || 'Inquiry'} deleted permanently.`);
       setDeleteTarget(null);
-      fetchInquiries();
+      fetchData();
     } catch {
       toast.error('Failed to delete record.');
     } finally {
@@ -71,6 +79,13 @@ const ManageInquiries = () => {
   const publishedCount = inquiries.filter(
     (i) => i.category === 'Feedback' && Boolean(i.is_published)
   ).length;
+
+  const avgReviewRating =
+    reviews.length > 0
+      ? (
+          reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviews.length
+        ).toFixed(1)
+      : '0.0';
 
   const filteredItems = inquiries.filter((item) => {
     const itemCategory = item.category || 'Inquiry';
@@ -87,6 +102,18 @@ const ManageInquiries = () => {
     return true;
   });
 
+  const filteredReviews = reviews.filter((rev) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      rev.customer_name?.toLowerCase().includes(q) ||
+      rev.appliance_type?.toLowerCase().includes(q) ||
+      rev.technician_name?.toLowerCase().includes(q) ||
+      rev.comment?.toLowerCase().includes(q) ||
+      String(rev.request_id || '').includes(q)
+    );
+  });
+
   return (
     <Layout>
       <div className="mx-auto max-w-6xl space-y-6">
@@ -94,23 +121,29 @@ const ManageInquiries = () => {
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
-              Inquiries & Feedback
+              Inquiries, Feedback &amp; Reviews
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Respond to customer inquiries and curate feedback published on the public landing page.
+              Respond to inquiries, curate public testimonials, and monitor verified post-repair ratings.
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-2 self-start rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2 text-xs font-bold text-blue-700">
-            <Globe className="h-4 w-4" />
-            {publishedCount} Published on Landing Page
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2 text-xs font-bold text-amber-800">
+              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+              {avgReviewRating} Avg Service Rating ({reviews.length})
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2 text-xs font-bold text-blue-700">
+              <Globe className="h-3.5 w-3.5" />
+              {publishedCount} Published
+            </div>
           </div>
         </div>
 
         {/* ── Sticky Tabs & Filter Bar ──────────────────────────── */}
         <div className="sticky top-17 z-10 -mx-4 bg-slate-50/95 px-4 py-2 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setActiveTab('Inquiry')}
@@ -143,7 +176,7 @@ const ManageInquiries = () => {
                 }`}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                Feedback
+                Public Feedback
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] ${
                     activeTab === 'Feedback'
@@ -154,38 +187,129 @@ const ManageInquiries = () => {
                   {feedbackCount}
                 </span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('Reviews')}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                  activeTab === 'Reviews'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                <Award className="h-3.5 w-3.5" />
+                Service Reviews
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                    activeTab === 'Reviews'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white text-slate-700'
+                  }`}
+                >
+                  {reviews.length}
+                </span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+              <div className="relative flex-1 sm:flex-initial">
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search sender or message..."
-                  className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-blue-600 focus:bg-white"
+                  placeholder={
+                    activeTab === 'Reviews'
+                      ? 'Search customer, tech, ticket #...'
+                      : 'Search sender or message...'
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-blue-600 focus:bg-white sm:w-56"
                 />
               </div>
 
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-blue-600 focus:outline-none"
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="New">New</option>
-                <option value="Replied">Replied</option>
-                <option value="Resolved">Resolved</option>
-              </select>
+              {activeTab !== 'Reviews' && (
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="New">New</option>
+                  <option value="Replied">Replied</option>
+                  <option value="Resolved">Resolved</option>
+                </select>
+              )}
             </div>
           </div>
         </div>
 
-        {/* ── Messages List ─────────────────────────────────────── */}
+        {/* ── List Container ────────────────────────────────────── */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           {loading ? (
-            <p className="py-8 text-center text-xs text-slate-400">Loading messages...</p>
+            <p className="py-8 text-center text-xs text-slate-400">Loading records...</p>
+          ) : activeTab === 'Reviews' ? (
+            filteredReviews.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-400">
+                No verified post-repair reviews submitted yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {filteredReviews.map((rev) => (
+                  <div
+                    key={rev.review_id}
+                    className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-950">
+                          {rev.customer_name || 'Verified Customer'}
+                        </span>
+                        <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                          Ticket #{rev.request_id}
+                        </span>
+                        {rev.appliance_type && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            <Wrench className="h-3 w-3 text-slate-500" />
+                            {rev.appliance_type}
+                          </span>
+                        )}
+                        {rev.technician_name && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            <UserCheck className="h-3 w-3" />
+                            Tech: {rev.technician_name}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <Star
+                            key={n}
+                            className={`h-3.5 w-3.5 ${
+                              n <= Number(rev.rating || 0)
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-slate-200'
+                            }`}
+                          />
+                        ))}
+                        <span className="ml-1 text-[11px] font-bold text-slate-700">
+                          {rev.rating}/5
+                        </span>
+                      </div>
+
+                      {rev.comment && (
+                        <p className="text-xs leading-relaxed text-slate-600">{rev.comment}</p>
+                      )}
+
+                      <p className="text-[10px] text-slate-400">
+                        <Clock className="mr-1 inline h-3 w-3" />
+                        {rev.created_at ? new Date(rev.created_at).toLocaleString() : ''}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
           ) : filteredItems.length === 0 ? (
             <p className="py-8 text-center text-xs text-slate-400">
               No {activeTab.toLowerCase()} records match the current filter.

@@ -11,6 +11,9 @@ const getTransporter = () => {
   }
 
   transporter = nodemailer.createTransport({
+    pool: true,
+    maxConnections: 3,
+    maxMessages: 100,
     host: SMTP_HOST,
     port: Number(SMTP_PORT || 587),
     secure: Number(SMTP_PORT) === 465,
@@ -67,6 +70,13 @@ const sendUserEmail = async (pool, userId, subject, message) => {
     console.error('📧 sendUserEmail error:', err.message);
     return false;
   }
+};
+
+// Fire-and-forget wrapper so API endpoints respond immediately without waiting for SMTP
+const sendUserEmailAsync = (pool, userId, subject, message) => {
+  sendUserEmail(pool, userId, subject, message).catch((err) =>
+    console.error('📧 Async email error:', err.message)
+  );
 };
 
 const formatPHP = (val) =>
@@ -162,4 +172,4 @@ const sendReceiptEmail = async (receiptData, items = []) => {
   });
 };
 
-module.exports = { sendEmail, sendUserEmail, sendReceiptEmail };
+module.exports = { sendEmail, sendUserEmail, sendUserEmailAsync, sendReceiptEmail };

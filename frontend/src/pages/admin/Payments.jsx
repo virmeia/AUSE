@@ -152,7 +152,7 @@ const Payments = () => {
                     Remaining receivables
                   </p>
                 </div>
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/30">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-white shadow-sm shadow-amber-400/30">
                   <Clock className="h-5 w-5" />
                 </div>
               </div>
@@ -267,7 +267,7 @@ const Payments = () => {
                             </span>
                           </td>
                           <td className="px-4 py-3.5 text-right">
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -279,21 +279,24 @@ const Payments = () => {
                                 className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 transition hover:bg-blue-100"
                               >
                                 <FileDown className="h-3.5 w-3.5" />
-                                PDF
+                                {pay.payment_status === 'Paid' ? 'Receipt PDF' : 'PDF'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEditingPayment({
-                                    ...pay,
-                                    payment_notes: pay.notes,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                                Update
-                              </button>
+
+                              {pay.payment_status !== 'Paid' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingPayment({
+                                      ...pay,
+                                      payment_notes: pay.notes,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-emerald-700"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                  Settle Balance
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

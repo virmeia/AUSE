@@ -178,6 +178,37 @@ const Layout = ({ children }) => {
     }
   };
 
+  const handleNotificationClick = async (n) => {
+    const id = n.notification_id || n.id;
+    if (!n.is_read && id) {
+      setNotifications((prev) =>
+        prev.map((item) =>
+          (item.notification_id || item.id) === id ? { ...item, is_read: 1 } : item
+        )
+      );
+      api.put(`/admin/notifications/${id}/read`).catch(() => {});
+    }
+
+    setNotifOpen(false);
+
+    const text = `${n.title || ''} ${n.message || ''}`.toLowerCase();
+    const ticketQuery = n.request_id ? `?ticket=${n.request_id}` : '';
+
+    if (isAdmin) {
+      if (text.includes('payment') || text.includes('receipt')) {
+        navigate('/admin/payments');
+      } else if (text.includes('inquiry') || text.includes('contact')) {
+        navigate('/admin/inquiries');
+      } else {
+        navigate(`/admin/requests${ticketQuery}`);
+      }
+    } else if (isTechnician) {
+      navigate('/technician/dashboard');
+    } else {
+      navigate(n.request_id ? `/customer/requests/${n.request_id}` : '/customer/dashboard');
+    }
+  };
+
   const handleLogout = () => {
     logout();
     navigate('/login');
@@ -319,7 +350,7 @@ const Layout = ({ children }) => {
         </button>
 
         {notifOpen && (
-          <div className="absolute right-0 mt-2.5 w-80 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
+          <div className="absolute right-0 mt-2.5 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <span className="text-xs font-extrabold text-slate-950">Notifications</span>
               {unreadCount > 0 && (
@@ -338,18 +369,25 @@ const Layout = ({ children }) => {
                 </p>
               ) : (
                 notifications.slice(0, 8).map((n) => (
-                  <div
+                  <button
+                    type="button"
                     key={n.notification_id || n.id}
-                    className={`px-4 py-3 text-xs ${
-                      !n.is_read ? 'bg-blue-50/40' : 'bg-white'
+                    onClick={() => handleNotificationClick(n)}
+                    className={`block w-full px-4 py-3 text-left text-xs transition hover:bg-slate-50 ${
+                      !n.is_read ? 'bg-blue-50/50' : 'bg-white'
                     }`}
                   >
-                    {n.title && <p className="font-extrabold text-slate-950">{n.title}</p>}
-                    <p className="font-medium text-slate-700">{n.message}</p>
+                    <div className="flex items-start justify-between gap-2">
+                      {n.title && <p className="font-extrabold text-slate-950">{n.title}</p>}
+                      {!n.is_read && (
+                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                      )}
+                    </div>
+                    <p className="mt-0.5 font-medium text-slate-700">{n.message}</p>
                     <p className="mt-1 text-[10px] text-slate-400">
                       {n.created_at ? new Date(n.created_at).toLocaleString() : 'Just now'}
                     </p>
-                  </div>
+                  </button>
                 ))
               )}
             </div>

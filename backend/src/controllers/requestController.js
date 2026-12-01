@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 const logActivity = require('../utils/activityLogger');
-const { sendUserEmail } = require('../utils/mailer');
+const { sendUserEmailAsync } = require('../utils/mailer');
 const { streamReceiptPdf } = require('../utils/receiptPdf');
 
 // Helper: Insert an in-app notification for a user
@@ -279,7 +279,7 @@ const submitDiagnosisQuote = async (req, res) => {
       'Repair Quotation Ready',
       `A quotation of ₱${Number(estimated_cost).toLocaleString()} is ready for your ${ticket.appliance_type} (#${ticket.request_id}). Please review and approve.`
     );
-    sendUserEmail(
+    sendUserEmailAsync(
       pool,
       ticket.customer_id,
       `AUSE Quotation Ready — Ticket #${ticket.request_id}`,
@@ -446,6 +446,14 @@ const cancelRequest = async (req, res) => {
       [remarkText, requestId]
     );
 
+    // Zero out balance if the request was cancelled with ₱0 paid
+    await pool.query(
+      `UPDATE payments
+       SET balance = 0
+       WHERE request_id = ? AND COALESCE(amount_paid, 0) <= 0`,
+      [requestId]
+    );
+
     await logActivity(
       req.user.user_id,
       'Request Cancelled',
@@ -543,7 +551,7 @@ const saveQuotationItems = async (req, res) => {
         'Itemized Quotation Ready',
         `Itemized quotation (₱${grandTotal.toLocaleString()}) is ready for your ${reqRow.appliance_type} request #${requestId}.`
       );
-      sendUserEmail(
+      sendUserEmailAsync(
         pool,
         reqRow.customer_id,
         `AUSE Itemized Quotation Ready — Ticket #${requestId}`,
