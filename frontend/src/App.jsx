@@ -14,6 +14,7 @@ import CustomerDashboard from './pages/customer/CustomerDashboard';
 import NewRequest from './pages/customer/NewRequest';
 import RequestDetails from './pages/customer/RequestDetails';
 import Profile from './pages/customer/Profile';
+import Appliances from './pages/customer/Appliances'; 
 
 // Technician Pages
 import TechnicianJobs from './pages/technician/TechnicianJobs';
@@ -33,7 +34,35 @@ function App() {
   return (
     <AuthProvider>
       <Router>
-        <Toaster position="top-right" toastOptions={{ duration: 3500 }} />
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            duration: 3000,
+            style: {
+              fontFamily: 'inherit',
+              fontSize: '12px',
+              fontWeight: '700',
+              color: '#0f172a',
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: '16px',
+              padding: '12px 16px',
+              boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.12)',
+            },
+            success: {
+              iconTheme: {
+                primary: '#16a34a',
+                secondary: '#ffffff',
+              },
+            },
+            error: {
+              iconTheme: {
+                primary: '#e11d48',
+                secondary: '#ffffff',
+              },
+            },
+          }}
+        />
         <Routes>
           {/* Public Routes */}
           <Route path="/" element={<LandingPage />} />
@@ -47,6 +76,7 @@ function App() {
             <Route path="/customer/new-request" element={<NewRequest />} />
             <Route path="/customer/requests/:id" element={<RequestDetails />} />
             <Route path="/customer/profile" element={<Profile />} />
+            <Route path="/customer/appliances" element={<Appliances />} />
           </Route>
 
           {/* Technician Protected Routes */}

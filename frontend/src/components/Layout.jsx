@@ -25,6 +25,8 @@ import {
   EyeOff,
   Check,
   ShieldCheck,
+  Home,
+  AirVent,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -49,7 +51,6 @@ const Layout = ({ children }) => {
   const [notifications, setNotifications] = useState([]);
   const [newInquiriesCount, setNewInquiriesCount] = useState(0);
 
-  // Account & Password Modals
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
@@ -88,27 +89,38 @@ const Layout = ({ children }) => {
   const profileRef = useRef(null);
 
   const role = user?.role || 'customer';
+  const isAdmin = role === 'admin';
+  const isCustomer = role === 'customer';
 
-  const navItems =
-    role === 'admin'
-      ? [
-          { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
-          { name: 'Repair Requests', path: '/admin/requests', icon: Wrench },
-          { name: 'Payments & Billing', path: '/admin/payments', icon: CreditCard },
-          { name: 'Inquiries', path: '/admin/inquiries', icon: Mail },
-          { name: 'Technicians', path: '/admin/technicians', icon: UserCheck },
-          { name: 'Customers', path: '/admin/customers', icon: Users },
-          { name: 'Export Reports', path: '/admin/reports', icon: FileSpreadsheet },
-          { name: 'Activity Logs', path: '/admin/activity-logs', icon: History },
-          { name: 'System Contract', path: '/admin/developer-contract', icon: Scale },
-        ]
-      : role === 'technician'
-        ? [{ name: 'My Assigned Jobs', path: '/technician/jobs', icon: Wrench }]
-        : [
-            { name: 'My Dashboard', path: '/customer/dashboard', icon: LayoutDashboard },
-            { name: 'New Request', path: '/customer/new-request', icon: PlusCircle },
-            { name: 'My Profile', path: '/customer/profile', icon: UserCircle },
-          ];
+  const adminNavItems = [
+    { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
+    { name: 'Repair Requests', path: '/admin/requests', icon: Wrench },
+    { name: 'Payments & Billing', path: '/admin/payments', icon: CreditCard },
+    { name: 'Inquiries', path: '/admin/inquiries', icon: Mail },
+    { name: 'Technicians', path: '/admin/technicians', icon: UserCheck },
+    { name: 'Customers', path: '/admin/customers', icon: Users },
+    { name: 'Export Reports', path: '/admin/reports', icon: FileSpreadsheet },
+    { name: 'Activity Logs', path: '/admin/activity-logs', icon: History },
+    { name: 'System Contract', path: '/admin/developer-contract', icon: Scale },
+  ];
+
+  // Top bar: My Repairs, Book a Repair, and My Appliances
+  const customerTopNav = [
+    { name: 'My Repairs', path: '/customer/dashboard', icon: Home },
+    { name: 'Book a Repair', path: '/customer/new-request', icon: PlusCircle },
+    { name: 'My Appliances', path: '/customer/appliances', icon: AirVent },
+  ];
+
+  const customerMobileNav = [
+    { name: 'Repairs', path: '/customer/dashboard', icon: Home },
+    { name: 'Book', path: '/customer/new-request', icon: PlusCircle },
+    { name: 'Appliances', path: '/customer/appliances', icon: AirVent },
+    { name: 'Profile', path: '/customer/profile', icon: UserCircle },
+  ];
+
+  const technicianNavItems = [
+    { name: 'My Assigned Jobs', path: '/technician/jobs', icon: Wrench },
+  ];
 
   const fetchNotifications = async () => {
     try {
@@ -117,7 +129,7 @@ const Layout = ({ children }) => {
     } catch {
       // Ignore if endpoint is temporarily unreachable
     }
-    if (role === 'admin') {
+    if (isAdmin) {
       try {
         const inqRes = await api.get('/inquiries');
         const list = Array.isArray(inqRes.data) ? inqRes.data : [];
@@ -203,7 +215,6 @@ const Layout = ({ children }) => {
     setPasswordModalOpen(true);
   };
 
-  // Password Complexity Rules
   const pwdChecks = {
     length: pwdForm.new_password.length >= 8,
     upper: /[A-Z]/.test(pwdForm.new_password),
@@ -243,13 +254,6 @@ const Layout = ({ children }) => {
     }
   };
 
-  const workspaceLabel =
-    role === 'admin'
-      ? 'Admin Workspace'
-      : role === 'technician'
-        ? 'Technician Portal'
-        : 'Customer Portal';
-
   const initials = (user?.full_name || 'User')
     .split(' ')
     .map((n) => n[0])
@@ -257,9 +261,251 @@ const Layout = ({ children }) => {
     .slice(0, 2)
     .toUpperCase();
 
+  const isNavActive = (itemPath) => {
+    const currentFull = `${location.pathname}${location.search}`;
+    if (itemPath === '/customer/dashboard') {
+      return (
+        location.pathname === '/customer/dashboard' ||
+        location.pathname.startsWith('/customer/requests/')
+      );
+    }
+    if (itemPath === '/customer/profile?tab=appliances') {
+      return (
+        location.pathname === '/customer/profile' &&
+        (location.search === '?tab=appliances' || location.search === '')
+      );
+    }
+    return currentFull === itemPath || location.pathname === itemPath;
+  };
+
+  const renderRightControls = () => (
+    <div className="flex items-center gap-3 sm:gap-4">
+      {/* Notification Bell */}
+      <div ref={notifRef} className="relative">
+        <button
+          onClick={() => {
+            setNotifOpen((prev) => !prev);
+            setProfileOpen(false);
+          }}
+          className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-2xs transition hover:border-blue-300 hover:text-blue-600"
+          aria-label="Notifications"
+        >
+          <Bell className="h-4 w-4" />
+          {unreadCount > 0 && (
+            <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-extrabold text-white">
+              {unreadCount}
+            </span>
+          )}
+        </button>
+
+        {notifOpen && (
+          <div className="absolute right-0 mt-2.5 w-80 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <span className="text-xs font-extrabold text-slate-950">Notifications</span>
+              {unreadCount > 0 && (
+                <button
+                  onClick={handleMarkAllRead}
+                  className="text-[11px] font-bold text-blue-600 hover:underline"
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
+            <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+              {notifications.length === 0 ? (
+                <p className="px-4 py-6 text-center text-xs text-slate-400">
+                  No notifications yet.
+                </p>
+              ) : (
+                notifications.slice(0, 8).map((n) => (
+                  <div
+                    key={n.notification_id || n.id}
+                    className={`px-4 py-3 text-xs ${
+                      !n.is_read ? 'bg-blue-50/40' : 'bg-white'
+                    }`}
+                  >
+                    {n.title && <p className="font-extrabold text-slate-950">{n.title}</p>}
+                    <p className="font-medium text-slate-700">{n.message}</p>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      {n.created_at ? new Date(n.created_at).toLocaleString() : 'Just now'}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Gradient User Avatar + Dropdown */}
+      <div ref={profileRef} className="relative">
+        <button
+          onClick={() => {
+            setProfileOpen((prev) => !prev);
+            setNotifOpen(false);
+          }}
+          className="flex items-center gap-2.5 rounded-2xl py-1 pr-1 pl-1.5 transition hover:bg-slate-100/80"
+        >
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-linear-to-br from-blue-600 to-cyan-500 text-xs font-extrabold text-white shadow-xs shadow-blue-600/20">
+            {initials}
+          </div>
+          <div className="hidden text-left sm:block">
+            <p className="text-xs font-extrabold leading-tight text-slate-950">
+              {user?.full_name || 'User'}
+            </p>
+            <p className="text-[11px] font-medium capitalize text-slate-500">{role}</p>
+          </div>
+          <div className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${
+                profileOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </div>
+        </button>
+
+        {profileOpen && (
+          <div className="absolute right-0 mt-2.5 w-56 divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
+            {isCustomer ? (
+              <Link
+                to="/customer/profile?tab=profile"
+                onClick={() => setProfileOpen(false)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                <UserCog className="h-4 w-4 text-cyan-500" />
+                <span>Manage Profile</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={openManageAccount}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                <UserCog className="h-4 w-4 text-cyan-500" />
+                <span>Manage Account</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={openChangePassword}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              <KeyRound className="h-4 w-4 text-blue-600" />
+              <span>Change Password</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-rose-50 hover:text-rose-600"
+            >
+              <LogOut className="h-4 w-4 text-rose-500" />
+              <span>Log out</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  /* ══════════════════════════════════════════════════════════════
+     CUSTOMER & TECHNICIAN: EDGE-TO-EDGE GRADIENT TOP BAR + MOBILE BOTTOM BAR
+     ══════════════════════════════════════════════════════════════ */
+  if (!isAdmin) {
+    const topNavItems = isCustomer ? customerTopNav : technicianNavItems;
+
+    return (
+      <div className="flex min-h-screen flex-col bg-slate-50 text-slate-800">
+        <header className="no-print sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
+          <div className="flex w-full items-center justify-between px-4 py-3 sm:px-8 lg:px-10">
+            <div className="flex items-center gap-8">
+              <Link
+                to={isCustomer ? '/customer/dashboard' : '/technician/jobs'}
+                className="flex items-center gap-2.5"
+              >
+                <img src={auseLogo} alt="AUSE Logo" className="h-8 w-8 object-contain" />
+                <div className="flex items-center gap-2">
+                  <span className="text-xl font-black tracking-tight text-slate-950">AUSE</span>
+                  <span className="hidden rounded-full border border-blue-100 bg-blue-50/70 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700 sm:inline-block">
+                    {isCustomer ? 'Home Service' : 'Field Tech'}
+                  </span>
+                </div>
+              </Link>
+
+              <nav className="hidden items-center gap-2 md:flex">
+                {topNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = isNavActive(item.path);
+
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-xs font-bold transition-all ${
+                        active
+                          ? 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-sm shadow-blue-600/25'
+                          : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-950'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {item.name}
+                    </Link>
+                  );
+                })}
+              </nav>
+            </div>
+
+            {renderRightControls()}
+          </div>
+        </header>
+
+        <main className={`flex-1 px-4 py-7 sm:px-8 ${isCustomer ? 'pb-24 md:pb-10' : ''}`}>
+          {children}
+        </main>
+
+        {isCustomer && (
+          <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
+            <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
+              {customerMobileNav.map((item) => {
+                const Icon = item.icon;
+                const active = isNavActive(item.path);
+
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                      active ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <div
+                      className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
+                        active
+                          ? 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs shadow-blue-600/25'
+                          : ''
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <span>{item.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </nav>
+        )}
+
+        {renderModals()}
+      </div>
+    );
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     ADMIN: SIDEBAR WORKSPACE
+     ══════════════════════════════════════════════════════════════ */
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-800">
-      {/* Mobile Backdrop */}
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -267,7 +513,6 @@ const Layout = ({ children }) => {
         />
       )}
 
-      {/* ── Purity UI Floating Sidebar ──────────────────────────── */}
       <aside
         className={`no-print fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200/70 bg-slate-50/95 py-6 backdrop-blur-md transition-all duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           sidebarCollapsed ? 'w-64 px-4 lg:w-20 lg:px-2.5' : 'w-64 px-4'
@@ -275,7 +520,9 @@ const Layout = ({ children }) => {
       >
         <div
           className={`flex items-center pb-6 ${
-            sidebarCollapsed ? 'justify-between px-2 lg:justify-center lg:px-0' : 'justify-between px-2'
+            sidebarCollapsed
+              ? 'justify-between px-2 lg:justify-center lg:px-0'
+              : 'justify-between px-2'
           }`}
         >
           <Link to="/" className="flex items-center gap-2.5" title="AUSE Home">
@@ -300,7 +547,7 @@ const Layout = ({ children }) => {
         <div className="mb-5 h-px bg-linear-to-r from-transparent via-slate-200 to-transparent" />
 
         <nav className="flex-1 space-y-1.5 overflow-y-auto">
-          {navItems.map((item) => {
+          {adminNavItems.map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.path;
 
@@ -347,7 +594,6 @@ const Layout = ({ children }) => {
         </nav>
       </aside>
 
-      {/* ── Main Content Area ───────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/60 bg-white/85 px-4 py-3.5 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3">
@@ -373,393 +619,271 @@ const Layout = ({ children }) => {
             <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50 px-3 py-1">
               <span className="h-2 w-2 rounded-full bg-cyan-500" />
               <span className="text-xs font-bold tracking-wide text-slate-600">
-                {workspaceLabel}
+                Admin Workspace
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            {/* Notification Bell */}
-            <div ref={notifRef} className="relative">
-              <button
-                onClick={() => {
-                  setNotifOpen((prev) => !prev);
-                  setProfileOpen(false);
-                }}
-                className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-2xs transition hover:border-blue-300 hover:text-blue-600"
-                aria-label="Notifications"
-              >
-                <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-extrabold text-white">
-                    {unreadCount}
-                  </span>
-                )}
-              </button>
-
-              {notifOpen && (
-                <div className="absolute right-0 mt-2.5 w-80 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
-                  <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-                    <span className="text-xs font-extrabold text-slate-950">
-                      Notifications
-                    </span>
-                    {unreadCount > 0 && (
-                      <button
-                        onClick={handleMarkAllRead}
-                        className="text-[11px] font-bold text-blue-600 hover:underline"
-                      >
-                        Mark all read
-                      </button>
-                    )}
-                  </div>
-                  <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <p className="px-4 py-6 text-center text-xs text-slate-400">
-                        No notifications yet.
-                      </p>
-                    ) : (
-                      notifications.slice(0, 8).map((n) => (
-                        <div
-                          key={n.notification_id || n.id}
-                          className={`px-4 py-3 text-xs ${
-                            !n.is_read ? 'bg-blue-50/40' : 'bg-white'
-                          }`}
-                        >
-                          {n.title && (
-                            <p className="font-extrabold text-slate-950">{n.title}</p>
-                          )}
-                          <p className="font-medium text-slate-700">{n.message}</p>
-                          <p className="mt-1 text-[10px] text-slate-400">
-                            {n.created_at
-                              ? new Date(n.created_at).toLocaleString()
-                              : 'Just now'}
-                          </p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Clean Profile Dropdown (Manage Account, Change Password, Log out) */}
-            <div ref={profileRef} className="relative">
-              <button
-                onClick={() => {
-                  setProfileOpen((prev) => !prev);
-                  setNotifOpen(false);
-                }}
-                className="flex items-center gap-3 rounded-2xl py-1 pr-1 pl-2 transition hover:bg-slate-100/80"
-              >
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-linear-to-br from-blue-600 to-cyan-500 text-xs font-extrabold text-white shadow-xs">
-                  {initials}
-                </div>
-                <div className="hidden text-left sm:block">
-                  <p className="text-xs font-extrabold text-slate-950">
-                    {user?.full_name || 'User'}
-                  </p>
-                  <p className="text-[11px] font-medium capitalize text-slate-500">
-                    {role}
-                  </p>
-                </div>
-                <div className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform ${
-                      profileOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </div>
-              </button>
-
-              {profileOpen && (
-                <div className="absolute right-0 mt-2.5 w-56 divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
-                  <button
-                    type="button"
-                    onClick={openManageAccount}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                  >
-                    <UserCog className="h-4 w-4 text-cyan-500" />
-                    <span>Manage Account</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={openChangePassword}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                  >
-                    <KeyRound className="h-4 w-4 text-blue-600" />
-                    <span>Change Password</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <LogOut className="h-4 w-4 text-rose-500" />
-                    <span>Log out</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+          {renderRightControls()}
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-8">{children}</main>
       </div>
 
-      {/* ── Modal 1: Manage Account ───────────────────────────────── */}
-      {accountModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600">
-                  <UserCog className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-950">Manage Account</h3>
-                  <p className="text-[11px] text-slate-400">
-                    Update your display name and contact details
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setAccountModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveAccount} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Email Address (Read-only)
-                </label>
-                <input
-                  type="email"
-                  disabled
-                  value={user?.email || ''}
-                  className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Full Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={accountForm.full_name}
-                  onChange={(e) =>
-                    setAccountForm({ ...accountForm, full_name: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Contact Number
-                </label>
-                <input
-                  type="text"
-                  placeholder="0917 000 0000"
-                  value={accountForm.phone_number}
-                  onChange={(e) =>
-                    setAccountForm({ ...accountForm, phone_number: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Default Address
-                </label>
-                <textarea
-                  rows={2}
-                  value={accountForm.default_address}
-                  onChange={(e) =>
-                    setAccountForm({ ...accountForm, default_address: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAccountModalOpen(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingAccount}
-                  className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:opacity-60"
-                >
-                  {savingAccount ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── Modal 2: Secured Change Password ──────────────────────── */}
-      {passwordModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                  <ShieldCheck className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-950">Change Password</h3>
-                  <p className="text-[11px] text-slate-400">
-                    Verify your current password to set a new strong password
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setPasswordModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSavePassword} className="mt-4 space-y-3.5">
-              {/* Current Password */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Current Password *
-                </label>
-                <div className="relative mt-1">
-                  <input
-                    type={showPwd.current ? 'text' : 'password'}
-                    required
-                    value={pwdForm.current_password}
-                    onChange={(e) =>
-                      setPwdForm({ ...pwdForm, current_password: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPwd({ ...showPwd, current: !showPwd.current })}
-                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
-                  >
-                    {showPwd.current ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* New Password */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  New Password *
-                </label>
-                <div className="relative mt-1">
-                  <input
-                    type={showPwd.next ? 'text' : 'password'}
-                    required
-                    value={pwdForm.new_password}
-                    onChange={(e) =>
-                      setPwdForm({ ...pwdForm, new_password: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPwd({ ...showPwd, next: !showPwd.next })}
-                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
-                  >
-                    {showPwd.next ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Confirm New Password */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Confirm New Password *
-                </label>
-                <div className="relative mt-1">
-                  <input
-                    type={showPwd.confirm ? 'text' : 'password'}
-                    required
-                    value={pwdForm.confirm_password}
-                    onChange={(e) =>
-                      setPwdForm({ ...pwdForm, confirm_password: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPwd({ ...showPwd, confirm: !showPwd.confirm })}
-                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
-                  >
-                    {showPwd.confirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Live Security Checklist */}
-              <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                  Security Requirements
-                </p>
-                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  {[
-                    { ok: pwdChecks.length, label: '8+ characters' },
-                    { ok: pwdChecks.upper, label: '1 uppercase (A-Z)' },
-                    { ok: pwdChecks.lower, label: '1 lowercase (a-z)' },
-                    { ok: pwdChecks.number, label: '1 number (0-9)' },
-                    { ok: pwdChecks.special, label: '1 symbol (!@#$)' },
-                    { ok: pwdChecks.different, label: 'Not current password' },
-                    { ok: pwdChecks.matches, label: 'Passwords match' },
-                  ].map((rule) => (
-                    <div
-                      key={rule.label}
-                      className={`flex items-center gap-1.5 font-semibold ${
-                        rule.ok ? 'text-emerald-600' : 'text-slate-400'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5 shrink-0" />
-                      <span>{rule.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPasswordModalOpen(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingPwd || !allPwdValid}
-                  className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {savingPwd ? 'Updating...' : 'Update Password'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {renderModals()}
     </div>
   );
+
+  function renderModals() {
+    return (
+      <>
+        {accountModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600">
+                    <UserCog className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-950">Manage Account</h3>
+                    <p className="text-[11px] text-slate-400">
+                      Update your display name and contact details
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setAccountModalOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveAccount} className="mt-4 space-y-4">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Email Address (Read-only)
+                  </label>
+                  <input
+                    type="email"
+                    disabled
+                    value={user?.email || ''}
+                    className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={accountForm.full_name}
+                    onChange={(e) =>
+                      setAccountForm({ ...accountForm, full_name: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Contact Number
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="0917 000 0000"
+                    value={accountForm.phone_number}
+                    onChange={(e) =>
+                      setAccountForm({ ...accountForm, phone_number: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Default Address
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={accountForm.default_address}
+                    onChange={(e) =>
+                      setAccountForm({ ...accountForm, default_address: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAccountModalOpen(false)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingAccount}
+                    className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:opacity-60"
+                  >
+                    {savingAccount ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {passwordModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                    <ShieldCheck className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-950">Change Password</h3>
+                    <p className="text-[11px] text-slate-400">
+                      Verify your current password to set a new strong password
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setPasswordModalOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSavePassword} className="mt-4 space-y-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Current Password *
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showPwd.current ? 'text' : 'password'}
+                      required
+                      value={pwdForm.current_password}
+                      onChange={(e) =>
+                        setPwdForm({ ...pwdForm, current_password: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd({ ...showPwd, current: !showPwd.current })}
+                      className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
+                    >
+                      {showPwd.current ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    New Password *
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showPwd.next ? 'text' : 'password'}
+                      required
+                      value={pwdForm.new_password}
+                      onChange={(e) =>
+                        setPwdForm({ ...pwdForm, new_password: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd({ ...showPwd, next: !showPwd.next })}
+                      className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
+                    >
+                      {showPwd.next ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Confirm New Password *
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showPwd.confirm ? 'text' : 'password'}
+                      required
+                      value={pwdForm.confirm_password}
+                      onChange={(e) =>
+                        setPwdForm({ ...pwdForm, confirm_password: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd({ ...showPwd, confirm: !showPwd.confirm })}
+                      className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
+                    >
+                      {showPwd.confirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                  <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Security Requirements
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    {[
+                      { ok: pwdChecks.length, label: '8+ characters' },
+                      { ok: pwdChecks.upper, label: '1 uppercase (A-Z)' },
+                      { ok: pwdChecks.lower, label: '1 lowercase (a-z)' },
+                      { ok: pwdChecks.number, label: '1 number (0-9)' },
+                      { ok: pwdChecks.special, label: '1 symbol (!@#$)' },
+                      { ok: pwdChecks.different, label: 'Not current password' },
+                      { ok: pwdChecks.matches, label: 'Passwords match' },
+                    ].map((rule) => (
+                      <div
+                        key={rule.label}
+                        className={`flex items-center gap-1.5 font-semibold ${
+                          rule.ok ? 'text-emerald-600' : 'text-slate-400'
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                        <span>{rule.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPasswordModalOpen(false)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingPwd || !allPwdValid}
+                    className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {savingPwd ? 'Updating...' : 'Update Password'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
 };
 
 export default Layout;

@@ -14,6 +14,8 @@ import {
   FileDown,
   ShieldCheck,
   Star,
+  UserCheck,
+  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -21,9 +23,23 @@ import StatusBadge from '../../components/StatusBadge';
 import api, { downloadReceiptPdf } from '../../api/axios';
 
 const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(
-  '/api',
+  /\/api\/?$/,
   ''
 );
+
+const PROGRESS_STEPS = [
+  { key: 1, label: 'Request Submitted' },
+  { key: 2, label: 'Quote Review' },
+  { key: 3, label: 'Visit Scheduled' },
+  { key: 4, label: 'Repaired' },
+];
+
+const getStepIndex = (status) => {
+  if (status === 'Completed') return 4;
+  if (['Scheduled', 'In Progress'].includes(status)) return 3;
+  if (['Quoted', 'Quote Approved', 'Approved'].includes(status)) return 2;
+  return 1;
+};
 
 const RequestDetails = () => {
   const { id } = useParams();
@@ -31,9 +47,17 @@ const RequestDetails = () => {
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [responding, setResponding] = useState(false);
+
+  // Review state
   const [rating, setRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+
+  // In-app Modal states
+  const [quoteModalDecision, setQuoteModalDecision] = useState(null);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [warrantyModalOpen, setWarrantyModalOpen] = useState(false);
+  const [warrantyReason, setWarrantyReason] = useState('');
   const [claimingWarranty, setClaimingWarranty] = useState(false);
 
   const fetchDetails = async () => {
@@ -51,25 +75,17 @@ const RequestDetails = () => {
     fetchDetails();
   }, [id]);
 
-  const handleQuoteDecision = async (decision) => {
-    const diagFee = Number(request.diagnostic_fee || 0);
-    const confirmMsg =
-      decision === 'Quote Approved'
-        ? `Approve the quotation of ₱${Number(request.estimated_cost).toLocaleString()} and proceed with scheduling?`
-        : diagFee > 0
-          ? `Decline the main repair? A diagnostic/check-up fee of ₱${diagFee.toLocaleString()} will still apply.`
-          : 'Are you sure you want to decline this repair quotation?';
-
-    if (!window.confirm(confirmMsg)) return;
-
+  const handleConfirmQuoteDecision = async () => {
+    if (!quoteModalDecision) return;
     setResponding(true);
     try {
-      await api.put(`/requests/${id}/quote-response`, { decision });
+      await api.put(`/requests/${id}/quote-response`, { decision: quoteModalDecision });
       toast.success(
-        decision === 'Quote Approved'
+        quoteModalDecision === 'Quote Approved'
           ? 'Quotation approved! Our team will schedule your home-service visit soon.'
           : 'Quotation declined.'
       );
+      setQuoteModalDecision(null);
       fetchDetails();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to submit your response.');
@@ -78,14 +94,14 @@ const RequestDetails = () => {
     }
   };
 
-  const handleCancel = async () => {
-    if (!window.confirm('Are you sure you want to cancel this repair request?')) return;
+  const handleConfirmCancel = async () => {
     setResponding(true);
     try {
       await api.put(`/requests/${id}/cancel`, {
         reason: 'Cancelled by customer',
       });
       toast.success('Repair request cancelled.');
+      setCancelModalOpen(false);
       fetchDetails();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Could not cancel request.');
@@ -94,15 +110,19 @@ const RequestDetails = () => {
     }
   };
 
-  const handleClaimWarranty = async () => {
-    const reason = window.prompt(
-      'Describe the recurring issue covered under your 30-day service warranty:'
-    );
-    if (reason === null) return;
+  const handleConfirmWarranty = async (e) => {
+    e.preventDefault();
+    if (!warrantyReason.trim()) {
+      return toast.error('Please describe the recurring issue.');
+    }
     setClaimingWarranty(true);
     try {
-      const { data } = await api.post(`/requests/${id}/claim-warranty`, { reason });
+      const { data } = await api.post(`/requests/${id}/claim-warranty`, {
+        reason: warrantyReason.trim(),
+      });
       toast.success(data.message || 'Warranty claim submitted!');
+      setWarrantyModalOpen(false);
+      setWarrantyReason('');
       if (data.request_id) {
         navigate(`/customer/requests/${data.request_id}`);
       }
@@ -167,10 +187,17 @@ const RequestDetails = () => {
     );
   }
 
+  const displayCost = Number(
+    request.total_amount > 0 ? request.total_amount : request.estimated_cost || 0
+  );
+  const diagFee = Number(request.diagnostic_fee || 0);
+  const isTerminated = ['Cancelled', 'Rejected', 'Quote Rejected'].includes(request.status);
+  const currentStep = getStepIndex(request.status);
+
   return (
     <Layout>
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* Back link & Title (No internal ticket # exposed) */}
+      <div className="mx-auto max-w-5xl space-y-6">
+        {/* Back link & Title */}
         <div>
           <Link
             to="/customer/dashboard"
@@ -197,8 +224,8 @@ const RequestDetails = () => {
                 <button
                   type="button"
                   disabled={responding}
-                  onClick={handleCancel}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  onClick={() => setCancelModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" />
                   Cancel Request
@@ -208,32 +235,81 @@ const RequestDetails = () => {
           </div>
         </div>
 
+        {/* Visual Progress Stepper */}
+        {!isTerminated && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {PROGRESS_STEPS.map((step) => {
+                const isDone = currentStep >= step.key;
+                const isCurrent = currentStep === step.key;
+                return (
+                  <div
+                    key={step.key}
+                    className={`flex items-center gap-2.5 rounded-xl border p-3 transition ${
+                      isCurrent
+                        ? 'border-blue-200 bg-blue-50/70'
+                        : isDone
+                          ? 'border-emerald-100 bg-emerald-50/40'
+                          : 'border-slate-100 bg-slate-50/50'
+                    }`}
+                  >
+                    <div
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                        isCurrent
+                          ? 'bg-blue-600 text-white'
+                          : isDone
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {isDone && !isCurrent ? '✓' : step.key}
+                    </div>
+                    <span
+                      className={`text-xs font-bold ${
+                        isCurrent
+                          ? 'text-blue-900'
+                          : isDone
+                            ? 'text-emerald-800'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {step.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Action Banner when Quotation awaits Customer Approval */}
         {request.status === 'Quoted' && (
           <div className="rounded-2xl border-2 border-cyan-300 bg-cyan-50/70 p-5 shadow-sm">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-extrabold text-slate-900">
                   Repair Quotation Ready for Your Approval
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Please review the diagnosis and estimated repair cost below before we book your
+                  Please review the diagnosis and itemized cost below before we book your
                   home-service visit.
                 </p>
               </div>
               <div className="flex shrink-0 gap-2.5">
                 <button
+                  type="button"
                   disabled={responding}
-                  onClick={() => handleQuoteDecision('Quote Approved')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+                  onClick={() => setQuoteModalDecision('Quote Approved')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   Approve Quote
                 </button>
                 <button
+                  type="button"
                   disabled={responding}
-                  onClick={() => handleQuoteDecision('Quote Rejected')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60"
+                  onClick={() => setQuoteModalDecision('Quote Rejected')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-60"
                 >
                   <XCircle className="h-4 w-4" />
                   Decline
@@ -243,9 +319,10 @@ const RequestDetails = () => {
           </div>
         )}
 
-        {/* Main Grid */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
+        {/* Balanced 2-Column Layout */}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          {/* LEFT COLUMN (7 cols): Issue, Diagnosis/Quote, Post-Repair Warranty & Review */}
+          <div className="space-y-6 lg:col-span-7">
             {/* Reported Issue Card */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -278,19 +355,21 @@ const RequestDetails = () => {
                 Technician Diagnosis & Quotation
               </div>
 
-              {!request.diagnosis_notes && Number(request.estimated_cost) === 0 ? (
+              {!request.diagnosis_notes && displayCost === 0 ? (
                 <p className="text-sm text-slate-500">
                   Our technician team has not posted a diagnosis and cost estimate yet. You will
                   receive a notification as soon as it is ready.
                 </p>
               ) : (
                 <div className="space-y-4">
-                  <div>
-                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                      Diagnosis Notes
-                    </span>
-                    <p className="mt-1 text-sm text-slate-800">{request.diagnosis_notes}</p>
-                  </div>
+                  {request.diagnosis_notes && (
+                    <div>
+                      <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        Diagnosis Notes
+                      </span>
+                      <p className="mt-1 text-sm text-slate-800">{request.diagnosis_notes}</p>
+                    </div>
+                  )}
 
                   {request.recommended_service && (
                     <div>
@@ -306,7 +385,7 @@ const RequestDetails = () => {
                       <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                         Itemized Quotation Breakdown
                       </span>
-                      <div className="mt-2 overflow-hidden rounded-xl border border-slate-200">
+                      <div className="mt-2 overflow-x-auto rounded-xl border border-slate-200">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             <tr>
@@ -343,7 +422,10 @@ const RequestDetails = () => {
                                   ₱{Number(item.unit_price).toLocaleString()}
                                 </td>
                                 <td className="px-3 py-2.5 text-right font-semibold text-slate-900">
-                                  ₱{Number(item.subtotal || item.quantity * item.unit_price).toLocaleString()}
+                                  ₱
+                                  {Number(
+                                    item.subtotal || item.quantity * item.unit_price
+                                  ).toLocaleString()}
                                 </td>
                               </tr>
                             ))}
@@ -356,27 +438,120 @@ const RequestDetails = () => {
                   <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
                     <div>
                       <span className="text-sm font-semibold text-slate-700">
-                        {request.status === 'Quote Rejected' && Number(request.diagnostic_fee) > 0
+                        {request.status === 'Quote Rejected' && diagFee > 0
                           ? 'Diagnostic Fee Due'
                           : 'Estimated Repair Cost'}
                       </span>
-                      {Number(request.diagnostic_fee) > 0 && request.status !== 'Quote Rejected' && (
+                      {diagFee > 0 && request.status !== 'Quote Rejected' && (
                         <p className="text-[11px] text-slate-500">
-                          Includes ₱{Number(request.diagnostic_fee).toLocaleString()} diagnostic/check-up fee
+                          Includes ₱{diagFee.toLocaleString()} diagnostic/check-up fee
                         </p>
                       )}
                     </div>
-                    <span className="text-xl font-bold text-blue-700">
-                      ₱{Number(request.estimated_cost).toLocaleString()}
+                    <span className="text-xl font-extrabold text-blue-700">
+                      ₱{displayCost.toLocaleString()}
                     </span>
                   </div>
                 </div>
               )}
             </div>
+
+            {/* Post-Repair: 30-Day Service Warranty & Completion Proof (Placed in Left Column for Balance) */}
+            {request.status === 'Completed' && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <ShieldCheck className="h-4 w-4 text-blue-600" />
+                    30-Day Service Warranty & Completion Proof
+                  </div>
+
+                  {(() => {
+                    const expiresAt = request.warranty_expires_at
+                      ? new Date(request.warranty_expires_at)
+                      : null;
+                    const isActive = !expiresAt || expiresAt >= new Date();
+                    return isActive ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWarrantyReason('');
+                          setWarrantyModalOpen(true);
+                        }}
+                        className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100"
+                      >
+                        Claim Warranty
+                      </button>
+                    ) : null;
+                  })()}
+                </div>
+
+                {(() => {
+                  const expiresAt = request.warranty_expires_at
+                    ? new Date(request.warranty_expires_at)
+                    : null;
+                  const isActive = !expiresAt || expiresAt >= new Date();
+                  return (
+                    <div className="space-y-4">
+                      <div
+                        className={`rounded-xl p-3.5 text-xs font-medium ${
+                          isActive
+                            ? 'bg-emerald-50 text-emerald-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {isActive ? (
+                          <>
+                            <p className="font-bold">✓ Warranty Active</p>
+                            {expiresAt && (
+                              <p className="mt-0.5 text-[11px]">
+                                Covered until {formatDate(request.warranty_expires_at)} for the
+                                same repaired issue.
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="font-bold">30-Day Warranty Expired</p>
+                        )}
+                      </div>
+
+                      {(request.after_photo || request.customer_signature) && (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          {request.after_photo && (
+                            <div>
+                              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                                After-Repair Photo
+                              </p>
+                              <img
+                                src={`${BACKEND_ORIGIN}${request.after_photo}`}
+                                alt="After repair"
+                                className="max-h-40 w-full rounded-xl border border-slate-200 object-cover"
+                              />
+                            </div>
+                          )}
+
+                          {request.customer_signature && (
+                            <div>
+                              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                                Customer Sign-Off
+                              </p>
+                              <img
+                                src={request.customer_signature}
+                                alt="Customer signature"
+                                className="max-h-24 rounded-xl border border-slate-200 bg-slate-50 p-2"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
           </div>
 
-          {/* Right Column: Schedule, Address & Payment */}
-          <div className="space-y-6">
+          {/* RIGHT COLUMN (5 cols): Sticky Visit, Payment Summary & Verified Review */}
+          <div className="space-y-6 lg:sticky lg:top-22 lg:col-span-5">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <h3 className="mb-4 text-sm font-bold text-slate-900">Home-Service Visit</h3>
 
@@ -387,9 +562,11 @@ const RequestDetails = () => {
                     Appointment Schedule
                   </span>
                   {request.scheduled_date ? (
-                    <div className="mt-1 rounded-lg bg-blue-50 p-3 text-blue-900">
+                    <div className="mt-1 rounded-xl bg-blue-50 p-3 text-blue-900">
                       <p className="font-bold">{formatDate(request.scheduled_date)}</p>
-                      <p className="text-xs text-cyan-700">{request.scheduled_time}</p>
+                      {request.scheduled_time && (
+                        <p className="text-xs text-cyan-700">{request.scheduled_time}</p>
+                      )}
                     </div>
                   ) : (
                     <p className="mt-1 text-xs text-slate-500">
@@ -400,6 +577,18 @@ const RequestDetails = () => {
                     </p>
                   )}
                 </div>
+
+                {request.technician_name && (
+                  <div>
+                    <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      <UserCheck className="h-3.5 w-3.5" />
+                      Assigned Technician
+                    </span>
+                    <p className="mt-1 text-xs font-bold text-slate-800">
+                      {request.technician_name}
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -462,7 +651,7 @@ const RequestDetails = () => {
                         toast.error('Failed to download PDF receipt.')
                       )
                     }
-                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700"
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-blue-700"
                   >
                     <FileDown className="h-3.5 w-3.5" />
                     Download Official Receipt (PDF)
@@ -475,84 +664,6 @@ const RequestDetails = () => {
                 </p>
               )}
             </div>
-
-            {/* Warranty & Completion Proof */}
-            {request.status === 'Completed' && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <ShieldCheck className="h-4 w-4 text-blue-600" />
-                  30-Day Service Warranty
-                </div>
-
-                {(() => {
-                  const expiresAt = request.warranty_expires_at
-                    ? new Date(request.warranty_expires_at)
-                    : null;
-                  const isActive = !expiresAt || expiresAt >= new Date();
-                  return (
-                    <div className="space-y-3">
-                      <div
-                        className={`rounded-xl p-3 text-xs font-medium ${
-                          isActive
-                            ? 'bg-emerald-50 text-emerald-800'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {isActive ? (
-                          <>
-                            <p className="font-bold">Warranty Active</p>
-                            {expiresAt && (
-                              <p className="mt-0.5 text-[11px]">
-                                Valid until {formatDate(request.warranty_expires_at)}
-                              </p>
-                            )}
-                          </>
-                        ) : (
-                          <p className="font-bold">30-Day Warranty Expired</p>
-                        )}
-                      </div>
-
-                      {isActive && (
-                        <button
-                          type="button"
-                          disabled={claimingWarranty}
-                          onClick={handleClaimWarranty}
-                          className="w-full rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-60"
-                        >
-                          {claimingWarranty ? 'Submitting...' : 'Claim Warranty'}
-                        </button>
-                      )}
-
-                      {request.after_photo && (
-                        <div>
-                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                            After-Repair Photo
-                          </p>
-                          <img
-                            src={`${BACKEND_ORIGIN}${request.after_photo}`}
-                            alt="After repair"
-                            className="max-h-40 w-full rounded-xl border border-slate-200 object-cover"
-                          />
-                        </div>
-                      )}
-
-                      {request.customer_signature && (
-                        <div>
-                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                            Customer Sign-Off
-                          </p>
-                          <img
-                            src={request.customer_signature}
-                            alt="Customer signature"
-                            className="max-h-20 rounded-xl border border-slate-200 bg-slate-50 p-1.5"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
 
             {/* Verified Post-Repair Review */}
             {request.status === 'Completed' && (
@@ -628,6 +739,188 @@ const RequestDetails = () => {
           </div>
         </div>
       </div>
+
+      {/* 1. In-App Quote Decision Confirmation Modal */}
+      {quoteModalDecision && (
+        <div
+          onClick={() => setQuoteModalDecision(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
+                  quoteModalDecision === 'Quote Approved'
+                    ? 'bg-emerald-100 text-emerald-600'
+                    : 'bg-rose-100 text-rose-600'
+                }`}
+              >
+                {quoteModalDecision === 'Quote Approved' ? (
+                  <CheckCircle2 className="h-5 w-5" />
+                ) : (
+                  <XCircle className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  {quoteModalDecision === 'Quote Approved'
+                    ? 'Approve Repair Quotation?'
+                    : 'Decline Repair Quotation?'}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  {quoteModalDecision === 'Quote Approved' ? (
+                    <>
+                      Confirm approval of the quotation totaling{' '}
+                      <strong>₱{displayCost.toLocaleString()}</strong> so our team can schedule
+                      your home-service visit.
+                    </>
+                  ) : diagFee > 0 ? (
+                    <>
+                      Declining the main repair will close the repair quote, though a{' '}
+                      <strong>diagnostic/check-up fee of ₱{diagFee.toLocaleString()}</strong>{' '}
+                      will still apply.
+                    </>
+                  ) : (
+                    'Are you sure you want to decline this repair quotation?'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setQuoteModalDecision(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={responding}
+                onClick={handleConfirmQuoteDecision}
+                className={`rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-60 ${
+                  quoteModalDecision === 'Quote Approved'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {responding
+                  ? 'Submitting...'
+                  : quoteModalDecision === 'Quote Approved'
+                    ? 'Yes, Approve Quote'
+                    : 'Yes, Decline Quote'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. In-App Cancel Request Confirmation Modal */}
+      {cancelModalOpen && (
+        <div
+          onClick={() => setCancelModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Cancel Service Request?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Are you sure you want to cancel your <strong>{request.appliance_type}</strong>{' '}
+                  repair request? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Keep Request
+              </button>
+              <button
+                type="button"
+                disabled={responding}
+                onClick={handleConfirmCancel}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60"
+              >
+                {responding ? 'Cancelling...' : 'Yes, Cancel Request'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. In-App Warranty Claim Modal */}
+      {warrantyModalOpen && (
+        <div
+          onClick={() => setWarrantyModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <form
+            onSubmit={handleConfirmWarranty}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Claim 30-Day Service Warranty
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Describe the recurring issue on your <strong>{request.appliance_type}</strong> so
+                  our team can arrange a follow-up warranty check.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <textarea
+                rows="3"
+                required
+                value={warrantyReason}
+                onChange={(e) => setWarrantyReason(e.target.value)}
+                placeholder="Describe what happened after the repair..."
+                className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              />
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setWarrantyModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={claimingWarranty}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
+              >
+                {claimingWarranty ? 'Submitting...' : 'Submit Warranty Claim'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </Layout>
   );
 };

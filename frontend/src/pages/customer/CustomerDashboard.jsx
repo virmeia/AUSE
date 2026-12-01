@@ -1,49 +1,78 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  PlusCircle,
+  Plus,
   Wrench,
-  Clock,
-  CheckCircle2,
   Calendar,
-  MapPin,
-  ArrowRight,
+  ArrowUpRight,
   FileText,
   XCircle,
   Loader2,
-  Sparkles,
+  AlertTriangle,
+  Search,
+  ShieldCheck,
+  Snowflake,
+  Wind,
+  Waves,
+  Tv,
+  Flame,
+  FileDown,
+  RotateCcw,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import StatusBadge from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
-import api from '../../api/axios';
+import api, { downloadReceiptPdf } from '../../api/axios';
 
-/* Status → left-border accent color */
-const STATUS_BORDER = {
-  Pending:          'border-l-amber-400',
-  Quoted:           'border-l-cyan-500',
-  'Quote Approved': 'border-l-blue-500',
-  'Quote Rejected': 'border-l-rose-400',
-  Scheduled:        'border-l-sky-500',
-  'In Progress':    'border-l-cyan-400',
-  Approved:         'border-l-blue-600',
-  Completed:        'border-l-emerald-500',
-  Rejected:         'border-l-rose-500',
-  Cancelled:        'border-l-slate-400',
+const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(
+  /\/api\/?$/,
+  ''
+);
+
+const getApplianceVisual = (type = '') => {
+  const t = type.toLowerCase();
+  if (t.includes('air') || t.includes('fan')) {
+    return { Icon: Wind, bg: 'bg-cyan-50 text-cyan-600 ring-cyan-100' };
+  }
+  if (t.includes('refrigerator') || t.includes('fridge')) {
+    return { Icon: Snowflake, bg: 'bg-sky-50 text-sky-600 ring-sky-100' };
+  }
+  if (t.includes('washing')) {
+    return { Icon: Waves, bg: 'bg-blue-50 text-blue-600 ring-blue-100' };
+  }
+  if (t.includes('tv') || t.includes('television')) {
+    return { Icon: Tv, bg: 'bg-indigo-50 text-indigo-600 ring-indigo-100' };
+  }
+  if (t.includes('microwave') || t.includes('oven') || t.includes('heater')) {
+    return { Icon: Flame, bg: 'bg-amber-50 text-amber-600 ring-amber-100' };
+  }
+  return { Icon: Wrench, bg: 'bg-blue-50 text-blue-600 ring-blue-100' };
+};
+
+const getProgressStage = (status) => {
+  if (status === 'Completed') return 4;
+  if (['Scheduled', 'In Progress'].includes(status)) return 3;
+  if (['Quoted', 'Quote Approved', 'Approved'].includes(status)) return 2;
+  return 1;
 };
 
 const CustomerDashboard = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [requests, setRequests] = useState([]);
   const [filterStatus, setFilterStatus] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
-  const [cancellingId, setCancellingId] = useState(null);
+
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
 
   const fetchMyRequests = async () => {
     try {
       const { data } = await api.get('/requests/my-requests');
-      setRequests(data);
+      setRequests(Array.isArray(data) ? data : []);
     } catch {
       toast.error('Failed to load your repair requests.');
     } finally {
@@ -55,46 +84,66 @@ const CustomerDashboard = () => {
     fetchMyRequests();
   }, []);
 
-  const handleCancelRequest = async (requestId, applianceType) => {
-    if (
-      !window.confirm(
-        `Are you sure you want to cancel your ${applianceType} repair request?`
-      )
-    ) return;
-
-    setCancellingId(requestId);
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return;
+    setCancelling(true);
     try {
-      await api.put(`/requests/${requestId}/cancel`, {
-        reason: 'Cancelled by customer prior to review',
+      await api.put(`/requests/${cancelTarget.request_id}/cancel`, {
+        reason: cancelReason.trim() || 'Cancelled by customer prior to review',
       });
       toast.success('Repair request cancelled.');
+      setCancelTarget(null);
+      setCancelReason('');
       fetchMyRequests();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Could not cancel request.');
     } finally {
-      setCancellingId(null);
+      setCancelling(false);
     }
   };
 
-  const totalRequests    = requests.length;
+  const totalRequests = requests.length;
   const actionNeededCount = requests.filter((r) => r.status === 'Quoted').length;
-  const activeCount       = requests.filter((r) =>
-    ['Pending', 'Approved', 'Quoted', 'Quote Approved', 'Scheduled', 'In Progress'].includes(r.status)
+  const activeCount = requests.filter((r) =>
+    ['Pending', 'Approved', 'Quoted', 'Quote Approved', 'Scheduled', 'In Progress'].includes(
+      r.status
+    )
   ).length;
-  const completedCount   = requests.filter((r) => r.status === 'Completed').length;
+  const completedCount = requests.filter((r) => r.status === 'Completed').length;
 
   const filteredRequests = requests.filter((req) => {
-    if (filterStatus === 'ALL')       return true;
-    if (filterStatus === 'ACTION')    return req.status === 'Quoted';
-    if (filterStatus === 'ACTIVE')    return !['Completed', 'Rejected', 'Quote Rejected', 'Cancelled'].includes(req.status);
-    if (filterStatus === 'COMPLETED') return req.status === 'Completed';
+    if (filterStatus === 'ACTION' && req.status !== 'Quoted') return false;
+    if (
+      filterStatus === 'ACTIVE' &&
+      ['Completed', 'Rejected', 'Quote Rejected', 'Cancelled'].includes(req.status)
+    )
+      return false;
+    if (filterStatus === 'COMPLETED' && req.status !== 'Completed') return false;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      return (
+        req.appliance_type?.toLowerCase().includes(q) ||
+        req.brand_model?.toLowerCase().includes(q) ||
+        req.problem_description?.toLowerCase().includes(q)
+      );
+    }
     return true;
   });
+
+  const activeRequests = filteredRequests.filter(
+    (r) => !['Completed', 'Rejected', 'Quote Rejected', 'Cancelled'].includes(r.status)
+  );
+  const pastRequests = filteredRequests.filter((r) =>
+    ['Completed', 'Rejected', 'Quote Rejected', 'Cancelled'].includes(r.status)
+  );
 
   const formatDate = (dateString) => {
     if (!dateString) return '—';
     return new Date(dateString).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
     });
   };
 
@@ -102,11 +151,9 @@ const CustomerDashboard = () => {
 
   return (
     <Layout>
-      <div className="mx-auto max-w-6xl space-y-6">
-
-        {/* ── Welcome Banner ───────────────────────────────────── */}
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-blue-800 via-blue-600 to-cyan-500 p-6 shadow-lg shadow-blue-900/10">
-          {/* Decorative dot grid */}
+      <div className="mx-auto max-w-6xl space-y-7">
+        {/* Visual Hero Header */}
+        <div className="relative overflow-hidden rounded-3xl bg-linear-to-br from-blue-700 via-blue-600 to-cyan-500 p-6 shadow-lg shadow-blue-900/10 sm:p-8">
           <div
             className="absolute inset-0 opacity-10"
             style={{
@@ -114,261 +161,451 @@ const CustomerDashboard = () => {
               backgroundSize: '20px 20px',
             }}
           />
-          <div className="absolute -top-8 -right-8 h-40 w-40 rounded-full bg-cyan-400/25 blur-2xl" />
-
           <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
-              <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-cyan-100">
-                <Sparkles className="h-3.5 w-3.5" />
-                Customer Portal
-              </div>
-              <h1 className="text-2xl font-extrabold leading-tight text-white">
-                Welcome back, {firstName}!
+              <p className="text-xs font-bold uppercase tracking-wider text-cyan-100">
+                Welcome back, {firstName}
+              </p>
+              <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                My Home Appliance Repairs
               </h1>
               <p className="mt-1 text-sm text-blue-100/90">
-                Track repairs, approve quotations, and view your visit schedule.
+                Follow live technician visits, approve quotations, and access your service receipts.
               </p>
             </div>
+
             <Link
               to="/customer/new-request"
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-blue-700 shadow-sm transition hover:bg-cyan-50"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-extrabold text-blue-700 shadow-sm transition hover:bg-cyan-50"
             >
-              <PlusCircle className="h-4 w-4" />
-              New Repair Request
+              <Plus className="h-4 w-4" />
+              Book a Repair
             </Link>
           </div>
         </div>
 
-        {/* ── Quote Action Banner ──────────────────────────────── */}
+        {/* Quote Approval Banner */}
         {actionNeededCount > 0 && (
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-cyan-200 bg-cyan-50/70 p-4 sm:flex-row sm:items-center">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-100">
-                <FileText className="h-4 w-4 text-cyan-700" />
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-cyan-200 bg-cyan-50/80 px-5 py-4 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 text-white">
+                <FileText className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-slate-900">
-                  You have {actionNeededCount} quotation{actionNeededCount > 1 ? 's' : ''} awaiting your approval
+                <p className="text-sm font-extrabold text-slate-900">
+                  {actionNeededCount} quotation{actionNeededCount > 1 ? 's' : ''} ready for your
+                  approval
                 </p>
                 <p className="text-xs text-slate-600">
-                  Review the diagnosis and estimated cost so our team can schedule your home visit.
+                  Review the diagnosis and cost estimate so we can dispatch your technician.
                 </p>
               </div>
             </div>
             <button
+              type="button"
               onClick={() => setFilterStatus('ACTION')}
-              className="self-start rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 sm:self-auto"
+              className="self-start rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-95 sm:self-auto"
             >
-              View Quoted Requests
+              Review Quote
             </button>
           </div>
         )}
 
-        {/* ── KPI Cards ────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {/* Total */}
-          <div className="rounded-xl border border-slate-200 border-l-4 border-l-slate-400 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Total Requests</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100">
-                <Wrench className="h-4 w-4 text-slate-500" />
-              </div>
-            </div>
-            <p className="mt-3 text-2xl font-extrabold text-slate-900">{totalRequests}</p>
-            <p className="mt-0.5 text-xs text-slate-400">all time</p>
+        {/* Filter Pills + Search */}
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { key: 'ALL', label: 'All', count: totalRequests },
+              { key: 'ACTIVE', label: 'In Progress', count: activeCount },
+              { key: 'ACTION', label: 'Needs Approval', count: actionNeededCount },
+              { key: 'COMPLETED', label: 'Completed', count: completedCount },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterStatus(tab.key)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                  filterStatus === tab.key
+                    ? 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs shadow-blue-600/20'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {tab.label}
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    filterStatus === tab.key
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            ))}
           </div>
 
-          {/* Active */}
-          <div className="rounded-xl border border-slate-200 border-l-4 border-l-blue-500 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Active Repairs</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50">
-                <Clock className="h-4 w-4 text-blue-600" />
-              </div>
-            </div>
-            <p className="mt-3 text-2xl font-extrabold text-blue-700">{activeCount}</p>
-            <p className="mt-0.5 text-xs text-blue-400">in progress</p>
-          </div>
-
-          {/* Needs Action */}
-          <div className="rounded-xl border border-slate-200 border-l-4 border-l-cyan-500 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Needs Approval</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-50">
-                <FileText className="h-4 w-4 text-cyan-600" />
-              </div>
-            </div>
-            <p className="mt-3 text-2xl font-extrabold text-cyan-700">{actionNeededCount}</p>
-            <p className="mt-0.5 text-xs text-cyan-500">quote{actionNeededCount !== 1 ? 's' : ''} pending</p>
-          </div>
-
-          {/* Completed */}
-          <div className="rounded-xl border border-slate-200 border-l-4 border-l-emerald-500 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Completed</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50">
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              </div>
-            </div>
-            <p className="mt-3 text-2xl font-extrabold text-emerald-600">{completedCount}</p>
-            <p className="mt-0.5 text-xs text-emerald-400">repaired</p>
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search appliance or issue..."
+              className="w-full rounded-full border border-slate-200 bg-white py-2 pr-4 pl-9 text-xs text-slate-800 outline-none focus:border-blue-500"
+            />
           </div>
         </div>
 
-        {/* ── Filter Tabs ──────────────────────────────────────── */}
-        <div className="flex flex-wrap gap-2">
-          {[
-            { key: 'ALL',       label: `All`,                  count: totalRequests },
-            { key: 'ACTIVE',    label: `Active`,               count: activeCount },
-            { key: 'ACTION',    label: `Awaiting Approval`,    count: actionNeededCount },
-            { key: 'COMPLETED', label: `Completed`,            count: completedCount },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setFilterStatus(tab.key)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                filterStatus === tab.key
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {tab.label}
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                filterStatus === tab.key ? 'bg-blue-500 text-cyan-100' : 'bg-slate-100 text-slate-500'
-              }`}>
-                {tab.count}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* ── Repair Request Cards ─────────────────────────────── */}
         {loading ? (
           <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white">
             <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
           </div>
         ) : filteredRequests.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
-              <Wrench className="h-7 w-7 text-slate-300" />
+          <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+              <Wrench className="h-7 w-7" />
             </div>
-            <h3 className="mt-3 text-base font-semibold text-slate-800">
+            <h3 className="mt-3 text-base font-extrabold text-slate-900">
               No repair requests found
             </h3>
-            <p className="mt-1 text-sm text-slate-500">
-              Need an appliance fixed? Submit a home-service repair request to get started.
+            <p className="mt-1 text-xs text-slate-500">
+              Need an appliance checked or repaired? Book a visit in under a minute.
             </p>
             <Link
               to="/customer/new-request"
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-5 py-2.5 text-xs font-bold text-white shadow-xs"
             >
-              <PlusCircle className="h-4 w-4" />
-              Submit Request
+              <Plus className="h-4 w-4" />
+              Book a Repair
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {filteredRequests.map((req) => (
-              <div
-                key={req.request_id}
-                className={`flex flex-col justify-between rounded-2xl border border-slate-200 border-l-4 bg-white p-5 shadow-sm transition hover:border-blue-200 hover:shadow-md ${STATUS_BORDER[req.status] ?? 'border-l-slate-300'}`}
-              >
-                <div>
-                  {/* Top Row */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <span className="text-xs font-semibold text-slate-400">
-                        Submitted {formatDate(req.created_at)}
-                      </span>
-                      <h3 className="mt-0.5 text-base font-bold text-slate-900">
-                        {req.appliance_type}
-                        {req.brand_model ? (
-                          <span className="ml-1.5 text-sm font-normal text-slate-500">
-                            ({req.brand_model})
-                          </span>
-                        ) : null}
-                      </h3>
-                    </div>
-                    <StatusBadge status={req.status} />
-                  </div>
-
-                  {/* Problem */}
-                  <p className="mt-3 line-clamp-2 text-sm text-slate-600">
-                    {req.problem_description}
-                  </p>
-
-                  {/* Meta */}
-                  <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-600">
-                    <div className="flex items-start gap-2">
-                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                      <span className="line-clamp-1">{req.service_address}</span>
-                    </div>
-
-                    {req.scheduled_date ? (
-                      <div className="flex items-center gap-2 font-medium text-blue-700">
-                        <Calendar className="h-3.5 w-3.5 shrink-0 text-cyan-600" />
-                        <span>
-                          Visit Scheduled: {formatDate(req.scheduled_date)} ({req.scheduled_time})
-                        </span>
-                      </div>
-                    ) : req.preferred_date ? (
-                      <div className="flex items-center gap-2 text-slate-500">
-                        <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <span>Preferred Date: {formatDate(req.preferred_date)}</span>
-                      </div>
-                    ) : null}
-
-                    {Number(req.estimated_cost) > 0 && (
-                      <div className="pt-1 font-semibold text-slate-800">
-                        Estimated Repair Cost: ₱{Number(req.estimated_cost).toLocaleString()}
-                      </div>
-                    )}
-
-                    {req.status === 'Completed' && req.warranty_expires_at && (
-                      <div className="pt-1 text-[11px] font-semibold text-emerald-700">
-                        {new Date(req.warranty_expires_at) >= new Date()
-                          ? `✓ 30-Day Warranty Active until ${formatDate(req.warranty_expires_at)}`
-                          : '30-Day Warranty Expired'}
-                      </div>
-                    )}
-                  </div>
+          <div className="space-y-8">
+            {/* ── SECTION 1: ACTIVE / LIVE TRACKING CARDS ──────────── */}
+            {activeRequests.length > 0 && (
+              <section className="space-y-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-cyan-500" />
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                    Active & Ongoing Repairs ({activeRequests.length})
+                  </h2>
                 </div>
 
-                {/* Footer */}
-                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                  <div>
-                    {req.status === 'Pending' ? (
-                      <button
-                        type="button"
-                        disabled={cancellingId === req.request_id}
-                        onClick={() => handleCancelRequest(req.request_id, req.appliance_type)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-rose-500 hover:text-rose-600 disabled:opacity-50"
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  {activeRequests.map((req) => {
+                    const { Icon, bg } = getApplianceVisual(req.appliance_type);
+                    const stage = getProgressStage(req.status);
+                    const displayCost = Number(
+                      req.total_amount > 0 ? req.total_amount : req.estimated_cost || 0
+                    );
+                    const techInitials = req.technician_name
+                      ? req.technician_name
+                          .split(' ')
+                          .map((n) => n[0])
+                          .join('')
+                          .slice(0, 2)
+                          .toUpperCase()
+                      : null;
+
+                    return (
+                      <div
+                        key={req.request_id}
+                        onClick={() => navigate(`/customer/requests/${req.request_id}`)}
+                        className="group cursor-pointer overflow-hidden rounded-3xl border border-slate-200/90 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
                       >
-                        <XCircle className="h-3.5 w-3.5" />
-                        {cancellingId === req.request_id ? 'Cancelling...' : 'Cancel Request'}
-                      </button>
-                    ) : (
-                      <span className="text-xs text-slate-400">
-                        {req.status === 'Quoted'
-                          ? '⚠ Action required: Review quotation'
-                          : 'View full diagnosis & timeline'}
-                      </span>
-                    )}
-                  </div>
+                        {/* Top Visual Header */}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3.5">
+                            {req.appliance_image ? (
+                              <img
+                                src={`${BACKEND_ORIGIN}${req.appliance_image}`}
+                                alt={req.appliance_type}
+                                className="h-12 w-12 shrink-0 rounded-2xl object-cover ring-1 ring-slate-200"
+                              />
+                            ) : (
+                              <div
+                                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ring-1 ${bg}`}
+                              >
+                                <Icon className="h-6 w-6" />
+                              </div>
+                            )}
 
-                  <Link
-                    to={`/customer/requests/${req.request_id}`}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-cyan-600"
-                  >
-                    Track Details
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
+                            <div>
+                              <h3 className="text-base font-extrabold text-slate-950 group-hover:text-blue-600">
+                                {req.appliance_type}
+                              </h3>
+                              <p className="text-xs font-medium text-slate-500">
+                                {req.brand_model || `Requested ${formatDate(req.created_at)}`}
+                              </p>
+                            </div>
+                          </div>
+
+                          <StatusBadge status={req.status} />
+                        </div>
+
+                        {/* Problem Summary */}
+                        <p className="mt-3.5 line-clamp-1 text-sm text-slate-600">
+                          {req.problem_description}
+                        </p>
+
+                        {/* Visual 4-Step Progress Bar */}
+                        <div className="mt-4 rounded-2xl bg-slate-50 p-3.5">
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {['Submitted', 'Quote', 'Scheduled', 'Repaired'].map((label, idx) => {
+                              const stepNum = idx + 1;
+                              const done = stage >= stepNum;
+                              return (
+                                <div key={label} className="space-y-1.5">
+                                  <div
+                                    className={`h-1.5 rounded-full transition-all ${
+                                      done
+                                        ? 'bg-linear-to-r from-blue-600 to-cyan-500'
+                                        : 'bg-slate-200'
+                                    }`}
+                                  />
+                                  <p
+                                    className={`text-[10px] font-bold ${
+                                      done ? 'text-blue-700' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {label}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Visual Chips: Schedule, Tech Avatar & Price */}
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {req.scheduled_date && (
+                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
+                                <Calendar className="h-3.5 w-3.5" />
+                                {formatDate(req.scheduled_date)}
+                              </span>
+                            )}
+
+                            {req.technician_name && (
+                              <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-linear-to-br from-blue-600 to-cyan-500 text-[9px] font-extrabold text-white">
+                                  {techInitials}
+                                </span>
+                                {req.technician_name}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="ml-auto flex items-center gap-2">
+                            {displayCost > 0 && (
+                              <span className="text-sm font-extrabold text-slate-950">
+                                ₱{displayCost.toLocaleString()}
+                              </span>
+                            )}
+
+                            {req.status === 'Pending' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCancelTarget(req);
+                                  setCancelReason('');
+                                }}
+                                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Cancel
+                              </button>
+                            )}
+
+                            <span className="inline-flex items-center gap-1 rounded-xl bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition group-hover:bg-blue-600 group-hover:text-white">
+                              Track
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
-            ))}
+              </section>
+            )}
+
+            {/* ── SECTION 2: COMPLETED & PAST SERVICE HISTORY (Clean Visual Cards) ── */}
+            {pastRequests.length > 0 && (
+              <section className="space-y-3.5">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                  Service History ({pastRequests.length})
+                </h2>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {pastRequests.map((req) => {
+                    const { Icon, bg } = getApplianceVisual(req.appliance_type);
+                    const displayCost = Number(
+                      req.total_amount > 0 ? req.total_amount : req.estimated_cost || 0
+                    );
+                    const warrantyActive =
+                      req.status === 'Completed' &&
+                      req.warranty_expires_at &&
+                      new Date(req.warranty_expires_at) >= new Date();
+
+                    return (
+                      <div
+                        key={req.request_id}
+                        onClick={() => navigate(`/customer/requests/${req.request_id}`)}
+                        className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 transition hover:border-blue-200 hover:shadow-sm"
+                      >
+                        <div>
+                          {/* Icon + Status */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div
+                              className={`flex h-11 w-11 items-center justify-center rounded-2xl ring-1 ${bg}`}
+                            >
+                              <Icon className="h-5 w-5" />
+                            </div>
+                            <StatusBadge status={req.status} />
+                          </div>
+
+                          {/* Title & Issue */}
+                          <h3 className="mt-3.5 text-base font-extrabold text-slate-950 group-hover:text-blue-600">
+                            {req.appliance_type}
+                          </h3>
+                          <p className="text-xs font-medium text-slate-400">
+                            {req.brand_model ? `${req.brand_model} • ` : ''}
+                            {formatDate(req.scheduled_date || req.created_at)}
+                          </p>
+                          <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                            {req.problem_description}
+                          </p>
+                        </div>
+
+                        {/* Bottom Visual Receipt Strip */}
+                        <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
+                          <div className="flex items-center justify-between">
+                            {warrantyActive ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                Warranty Active
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-medium text-slate-400">
+                                {req.technician_name ? `Tech: ${req.technician_name}` : 'Closed'}
+                              </span>
+                            )}
+
+                            {displayCost > 0 && (
+                              <span className="text-sm font-extrabold text-slate-900">
+                                ₱{displayCost.toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+
+                          {req.status === 'Completed' && (
+                            <div className="flex items-center gap-2">
+                              {req.payment_id && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    downloadReceiptPdf(req.request_id).catch(() =>
+                                      toast.error('Failed to download receipt.')
+                                    );
+                                  }}
+                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                                >
+                                  <FileDown className="h-3.5 w-3.5" />
+                                  Receipt
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate('/customer/new-request', {
+                                    state: {
+                                      prefillAppliance: {
+                                        appliance_type: req.appliance_type,
+                                        brand_model: req.brand_model,
+                                      },
+                                    },
+                                  });
+                                }}
+                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-cyan-300 hover:bg-cyan-50 hover:text-blue-700"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Book Again
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>
+
+      {/* Cancel Confirmation Modal */}
+      {cancelTarget && (
+        <div
+          onClick={() => setCancelTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Cancel {cancelTarget.appliance_type} Request?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  You can always submit a new request later if needed.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Reason (optional)
+              </label>
+              <input
+                type="text"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g., Issue resolved on its own..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              />
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Keep Request
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={handleConfirmCancel}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {cancelling ? 'Cancelling...' : 'Yes, Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Layout>
   );
 };

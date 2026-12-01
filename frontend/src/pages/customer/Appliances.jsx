@@ -1,0 +1,469 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Wrench,
+  Plus,
+  Trash2,
+  Pencil,
+  Snowflake,
+  Wind,
+  Waves,
+  Tv,
+  Flame,
+  ArrowUpRight,
+  Loader2,
+  X,
+  AlertTriangle,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import Layout from '../../components/Layout';
+import api from '../../api/axios';
+
+const APPLIANCE_OPTIONS = [
+  'Refrigerator',
+  'Air Conditioner',
+  'Washing Machine',
+  'Microwave / Oven',
+  'Electric Fan / Air Cooler',
+  'Television / Home Audio',
+  'Water Dispenser / Heater',
+  'Other Home Appliance',
+];
+
+const normalizeApplianceOption = (rawType = '') => {
+  const clean = String(rawType).trim().toLowerCase();
+  if (!clean) return '';
+
+  const exact = APPLIANCE_OPTIONS.find((opt) => opt.toLowerCase() === clean);
+  if (exact) return exact;
+
+  if (clean.includes('microwave') || clean.includes('oven')) return 'Microwave / Oven';
+  if (clean.includes('aircon') || clean.includes('air con') || clean.includes('air conditioner')) {
+    return 'Air Conditioner';
+  }
+  if (clean.includes('ref') || clean.includes('fridge')) return 'Refrigerator';
+  if (clean.includes('wash')) return 'Washing Machine';
+  if (clean.includes('fan') || clean.includes('cooler')) return 'Electric Fan / Air Cooler';
+  if (clean.includes('tv') || clean.includes('television') || clean.includes('audio')) {
+    return 'Television / Home Audio';
+  }
+  if (clean.includes('dispenser') || clean.includes('heater')) {
+    return 'Water Dispenser / Heater';
+  }
+  return rawType;
+};
+
+const getApplianceIcon = (type = '') => {
+  const t = type.toLowerCase();
+  if (t.includes('air') || t.includes('fan')) return Wind;
+  if (t.includes('refrigerator') || t.includes('fridge')) return Snowflake;
+  if (t.includes('washing')) return Waves;
+  if (t.includes('tv') || t.includes('television')) return Tv;
+  if (t.includes('microwave') || t.includes('oven') || t.includes('heater')) return Flame;
+  return Wrench;
+};
+
+const Appliances = () => {
+  const navigate = useNavigate();
+  const [appliances, setAppliances] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Add / Edit Modal State
+  const [formModalOpen, setFormModalOpen] = useState(false);
+  const [editingAppliance, setEditingAppliance] = useState(null);
+  const [formData, setFormData] = useState({
+    appliance_type: '',
+    brand_model: '',
+    serial_number: '',
+  });
+  const [saving, setSaving] = useState(false);
+
+  // Delete Confirmation Modal State
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadAppliances = async () => {
+    try {
+      const { data } = await api.get('/appliances');
+      setAppliances(Array.isArray(data) ? data : []);
+    } catch {
+      toast.error('Failed to load saved appliances.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAppliances();
+  }, []);
+
+  const openAddModal = () => {
+    setEditingAppliance(null);
+    setFormData({
+      appliance_type: '',
+      brand_model: '',
+      serial_number: '',
+    });
+    setFormModalOpen(true);
+  };
+
+  const openEditModal = (app) => {
+    setEditingAppliance(app);
+    setFormData({
+      appliance_type: normalizeApplianceOption(app.appliance_type),
+      brand_model: app.brand_model || '',
+      serial_number: app.serial_number || '',
+    });
+    setFormModalOpen(true);
+  };
+
+  const closeFormModal = () => {
+    if (saving) return;
+    setFormModalOpen(false);
+    setEditingAppliance(null);
+  };
+
+  const handleSaveAppliance = async (e) => {
+    e.preventDefault();
+    if (!formData.appliance_type) {
+      return toast.error('Please select an appliance type.');
+    }
+    if (!formData.brand_model.trim()) {
+      return toast.error('Brand & model is required.');
+    }
+
+    setSaving(true);
+    const payload = {
+      appliance_type: formData.appliance_type,
+      brand_model: formData.brand_model.trim(),
+      serial_number: formData.serial_number.trim(),
+    };
+
+    try {
+      if (editingAppliance) {
+        await api.put(`/appliances/${editingAppliance.appliance_id}`, payload);
+        toast.success('Appliance updated!');
+      } else {
+        await api.post('/appliances', payload);
+        toast.success('Appliance saved!');
+      }
+      setFormModalOpen(false);
+      setEditingAppliance(null);
+      loadAppliances();
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message ||
+          (editingAppliance ? 'Could not update appliance.' : 'Could not save appliance.')
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/appliances/${deleteTarget.appliance_id}`);
+      setAppliances((prev) =>
+        prev.filter((a) => a.appliance_id !== deleteTarget.appliance_id)
+      );
+      toast.success('Appliance removed.');
+      setDeleteTarget(null);
+    } catch {
+      toast.error('Failed to remove appliance.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <Layout>
+      <div className="mx-auto max-w-4xl space-y-6">
+        {/* Header + Add Appliance Button */}
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
+              My Saved Appliances
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Keep your household units registered for 1-click repair booking and model tracking.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:opacity-95"
+          >
+            <Plus className="h-4 w-4" />
+            Add Appliance
+          </button>
+        </div>
+
+        {/* Saved Appliances Grid */}
+        {loading ? (
+          <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white">
+            <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+          </div>
+        ) : appliances.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+              <Wrench className="h-6 w-6" />
+            </div>
+            <h3 className="mt-3 text-base font-extrabold text-slate-900">
+              No saved appliances yet
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Register your home appliances once so you can book repairs in a single click.
+            </p>
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-95"
+            >
+              <Plus className="h-4 w-4" />
+              Add Your First Appliance
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {appliances.map((app) => {
+              const Icon = getApplianceIcon(app.appliance_type);
+              return (
+                <div
+                  key={app.appliance_id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-blue-200"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                        <Icon className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-extrabold text-slate-950">
+                          {app.appliance_type}
+                        </h3>
+                        <p className="text-xs font-medium text-slate-600">
+                          {app.brand_model || 'No model specified'}
+                        </p>
+                        {app.serial_number && (
+                          <p className="mt-0.5 text-[11px] font-medium text-slate-400">
+                            SN: {app.serial_number}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Edit & Delete Actions */}
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(app)}
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-blue-50 hover:text-blue-600"
+                        title="Edit appliance"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(app)}
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                        title="Remove appliance"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 border-t border-slate-100 pt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate('/customer/new-request', {
+                          state: { prefillAppliance: app },
+                        })
+                      }
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-50 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-600 hover:text-white"
+                    >
+                      Book Repair for This Unit
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Appliance Modal */}
+      {formModalOpen && (
+        <div
+          onClick={closeFormModal}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                  <Wrench className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-950">
+                    {editingAppliance ? 'Edit Saved Appliance' : 'Add Saved Appliance'}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {editingAppliance
+                      ? 'Update your appliance details below'
+                      : 'Register a unit for 1-click repair booking'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeFormModal}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAppliance} className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Appliance Type <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  required
+                  value={formData.appliance_type}
+                  onChange={(e) =>
+                    setFormData((p) => ({ ...p, appliance_type: e.target.value }))
+                  }
+                  className={`w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none ${
+                    formData.appliance_type === '' ? 'text-slate-400' : 'text-slate-800'
+                  }`}
+                >
+                  <option value="" disabled>
+                    Select an appliance
+                  </option>
+                  {APPLIANCE_OPTIONS.map((item) => (
+                    <option key={item} value={item} className="text-slate-800">
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Brand & Model <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., LG Dual Inverter 1.5HP"
+                  value={formData.brand_model}
+                  onChange={(e) =>
+                    setFormData((p) => ({ ...p, brand_model: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Serial # / Year (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g., SN-10492 • 2024"
+                  value={formData.serial_number}
+                  onChange={(e) =>
+                    setFormData((p) => ({ ...p, serial_number: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={closeFormModal}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-95 disabled:opacity-60"
+                >
+                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {editingAppliance ? 'Update Appliance' : 'Save Appliance'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          onClick={() => !deleting && setDeleteTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Remove {deleteTarget.appliance_type}?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Are you sure you want to remove{' '}
+                  <span className="font-bold text-slate-900">
+                    {deleteTarget.brand_model || deleteTarget.appliance_type}
+                  </span>{' '}
+                  from your saved appliances? This will not affect your past repair records.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {deleting ? 'Removing...' : 'Yes, Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Layout>
+  );
+};
+
+export default Appliances;
