@@ -269,7 +269,7 @@ const Layout = ({ children }) => {
 
       {/* ── Purity UI Floating Sidebar ──────────────────────────── */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200/70 bg-slate-50/95 py-6 backdrop-blur-md transition-all duration-300 lg:static lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200/70 bg-slate-50/95 py-6 backdrop-blur-md transition-all duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           sidebarCollapsed ? 'w-64 px-4 lg:w-20 lg:px-2.5' : 'w-64 px-4'
         } ${sidebarOpen ? 'translate-x-0 bg-white' : '-translate-x-full'}`}
       >
@@ -299,7 +299,7 @@ const Layout = ({ children }) => {
 
         <div className="mb-5 h-px bg-linear-to-r from-transparent via-slate-200 to-transparent" />
 
-        <nav className="flex-1 space-y-1.5">
+        <nav className="flex-1 space-y-1.5 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.path;
@@ -349,7 +349,7 @@ const Layout = ({ children }) => {
 
       {/* ── Main Content Area ───────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/60 bg-white/85 px-4 py-3.5 backdrop-blur-md sm:px-8">
+        <header className="no-print sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/60 bg-white/85 px-4 py-3.5 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}

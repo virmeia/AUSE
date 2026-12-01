@@ -9,6 +9,7 @@ import {
   EyeOff,
   Search,
   Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -20,6 +21,8 @@ const ManageInquiries = () => {
   const [activeTab, setActiveTab] = useState('Inquiry'); // 'Inquiry' | 'Feedback'
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchInquiries = async () => {
     setLoading(true);
@@ -48,14 +51,18 @@ const ManageInquiries = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this message permanently?')) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api.delete(`/inquiries/${id}`);
-      toast.success('Deleted.');
+      await api.delete(`/inquiries/${deleteTarget.inquiry_id}`);
+      toast.success(`${deleteTarget.category || 'Inquiry'} deleted permanently.`);
+      setDeleteTarget(null);
       fetchInquiries();
     } catch {
       toast.error('Failed to delete record.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -86,7 +93,7 @@ const ManageInquiries = () => {
         {/* ── Header ────────────────────────────────────────────── */}
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
               Inquiries & Feedback
             </h1>
             <p className="mt-1 text-sm text-slate-500">
@@ -100,78 +107,78 @@ const ManageInquiries = () => {
           </div>
         </div>
 
-        {/* ── Tabs & Filter Bar ─────────────────────────────────── */}
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
-          {/* Category Tabs */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('Inquiry')}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-                activeTab === 'Inquiry'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-              }`}
-            >
-              <Mail className="h-3.5 w-3.5" />
-              Inquiries
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] ${
+        {/* ── Sticky Tabs & Filter Bar ──────────────────────────── */}
+        <div className="sticky top-17 z-10 -mx-4 bg-slate-50/95 px-4 py-2 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab('Inquiry')}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
                   activeTab === 'Inquiry'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-white text-slate-700'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
                 }`}
               >
-                {inquiryCount}
-              </span>
-            </button>
+                <Mail className="h-3.5 w-3.5" />
+                Inquiries
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                    activeTab === 'Inquiry'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white text-slate-700'
+                  }`}
+                >
+                  {inquiryCount}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('Feedback')}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-                activeTab === 'Feedback'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-              }`}
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-              Feedback
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] ${
+              <button
+                type="button"
+                onClick={() => setActiveTab('Feedback')}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
                   activeTab === 'Feedback'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-white text-slate-700'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
                 }`}
               >
-                {feedbackCount}
-              </span>
-            </button>
-          </div>
-
-          {/* Search & Status Filter */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search sender or message..."
-                className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-blue-600 focus:bg-white"
-              />
+                <MessageSquare className="h-3.5 w-3.5" />
+                Feedback
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                    activeTab === 'Feedback'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white text-slate-700'
+                  }`}
+                >
+                  {feedbackCount}
+                </span>
+              </button>
             </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-blue-600 focus:outline-none"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="New">New</option>
-              <option value="Replied">Replied</option>
-              <option value="Resolved">Resolved</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search sender or message..."
+                  className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-blue-600 focus:bg-white"
+                />
+              </div>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="New">New</option>
+                <option value="Replied">Replied</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -219,7 +226,6 @@ const ManageInquiries = () => {
                         )}
                       </div>
 
-                      {/* Star Rating if Feedback */}
                       {activeTab === 'Feedback' && inq.rating && (
                         <div className="flex items-center gap-0.5">
                           {[1, 2, 3, 4, 5].map((n) => (
@@ -242,7 +248,6 @@ const ManageInquiries = () => {
                       </p>
                     </div>
 
-                    {/* Action Buttons */}
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       {activeTab === 'Feedback' && (
                         <button
@@ -304,7 +309,7 @@ const ManageInquiries = () => {
 
                       <button
                         type="button"
-                        onClick={() => handleDelete(inq.inquiry_id)}
+                        onClick={() => setDeleteTarget(inq)}
                         title="Delete"
                         className="rounded-xl p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                       >
@@ -318,6 +323,52 @@ const ManageInquiries = () => {
           )}
         </div>
       </div>
+
+      {/* In-App Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          onClick={() => setDeleteTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Delete {deleteTarget.category || 'Inquiry'}?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Are you sure you want to permanently delete this message from{' '}
+                  <strong>{deleteTarget.sender_name}</strong>? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={confirmDelete}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60"
+              >
+                {deleting ? 'Deleting...' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Layout>
   );
 };

@@ -7,7 +7,6 @@ import {
   XCircle,
   Eye,
   CalendarClock,
-  CreditCard,
   Lock,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -15,8 +14,12 @@ import Layout from '../../components/Layout';
 import StatusBadge from '../../components/StatusBadge';
 import ItemizedQuoteModal from '../../components/ItemizedQuoteModal';
 import TechnicianDispatchModal from '../../components/TechnicianDispatchModal';
-import { PaymentModal } from '../../components/Modals';
+import PaymentModal from '../../components/PaymentModal';
 import api from '../../api/axios';
+
+const API_BASE_ORIGIN = (
+  import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+).replace(/\/api\/?$/, '');
 
 const formatPHP = (amount) =>
   new Intl.NumberFormat('en-PH', {
@@ -31,7 +34,7 @@ const ManageRequests = () => {
   const [loading, setLoading] = useState(true);
 
   const [quoteTarget, setQuoteTarget] = useState(null);
-  const [dispatchState, setDispatchState] = useState(null); // { request, isReschedule }
+  const [dispatchState, setDispatchState] = useState(null);
   const [paymentTarget, setPaymentTarget] = useState(null);
   const [detailTarget, setDetailTarget] = useState(null);
 
@@ -62,9 +65,10 @@ const ManageRequests = () => {
     }
   };
 
-  // Compute payment state per ticket
   const getBillingInfo = (req) => {
-    const quoted = Number(req.total_amount > 0 ? req.total_amount : req.estimated_cost || 0);
+    const quoted = Number(
+      req.total_amount > 0 ? req.total_amount : req.estimated_cost || 0
+    );
     const paid = Number(req.amount_paid || 0);
     const balance =
       req.balance !== undefined && req.balance !== null
@@ -125,8 +129,10 @@ const ManageRequests = () => {
             >
               <option value="">All Statuses</option>
               <option value="Pending">Pending</option>
+              <option value="Approved">Approved</option>
               <option value="Quoted">Quoted</option>
               <option value="Quote Approved">Quote Approved</option>
+              <option value="Quote Rejected">Quote Rejected</option>
               <option value="Scheduled">Scheduled</option>
               <option value="In Progress">In Progress</option>
               <option value="Completed">Completed</option>
@@ -167,7 +173,9 @@ const ManageRequests = () => {
                   filtered.map((req) => {
                     const billing = getBillingInfo(req);
                     const isClosed = ['Completed', 'Cancelled'].includes(req.status);
-                    const isAlreadyScheduled = ['Scheduled', 'In Progress'].includes(req.status);
+                    const isAlreadyScheduled = ['Scheduled', 'In Progress'].includes(
+                      req.status
+                    );
 
                     return (
                       <tr
@@ -219,7 +227,6 @@ const ManageRequests = () => {
                           )}
                         </td>
 
-                        {/* Quoted Fee + Payment State Pill */}
                         <td className="px-3 py-3.5">
                           {billing.quoted > 0 ? (
                             <div>
@@ -227,12 +234,12 @@ const ManageRequests = () => {
                                 {formatPHP(billing.quoted)}
                               </p>
                               <span
-                                className={`mt-0.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                className={`mt-0.5 inline-block rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
                                   billing.isSettled
-                                    ? 'bg-emerald-50 text-emerald-700'
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                                     : billing.isPartial
-                                      ? 'bg-amber-50 text-amber-700'
-                                      : 'bg-slate-100 text-slate-500'
+                                      ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                      : 'border-rose-200 bg-rose-50 text-rose-600'
                                 }`}
                               >
                                 {billing.isSettled
@@ -247,10 +254,10 @@ const ManageRequests = () => {
                           )}
                         </td>
 
-                        {/* Actions */}
                         <td className="pl-3 py-3.5">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <button
+                              type="button"
                               onClick={() => setDetailTarget(req)}
                               title="View Details"
                               className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
@@ -260,8 +267,8 @@ const ManageRequests = () => {
 
                             {!isClosed && (
                               <>
-                                {/* Quote Button */}
                                 <button
+                                  type="button"
                                   onClick={() => setQuoteTarget(req)}
                                   title="Prepare Repair Quotation"
                                   className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 hover:bg-blue-100"
@@ -270,9 +277,9 @@ const ManageRequests = () => {
                                   Quote
                                 </button>
 
-                                {/* Dispatch OR Reschedule Button */}
                                 {isAlreadyScheduled ? (
                                   <button
+                                    type="button"
                                     onClick={() =>
                                       setDispatchState({ request: req, isReschedule: true })
                                     }
@@ -284,6 +291,7 @@ const ManageRequests = () => {
                                   </button>
                                 ) : (
                                   <button
+                                    type="button"
                                     onClick={() =>
                                       setDispatchState({ request: req, isReschedule: false })
                                     }
@@ -295,9 +303,29 @@ const ManageRequests = () => {
                                   </button>
                                 )}
 
-                                {/* Payment-Locked Completion Control */}
-                                {billing.isSettled ? (
+                                {billing.quoted === 0 ? (
                                   <button
+                                    type="button"
+                                    onClick={() => setQuoteTarget(req)}
+                                    title="Prepare a repair quotation first"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                                  >
+                                    <Lock className="h-3 w-3 text-slate-400" />
+                                    Awaiting Quote
+                                  </button>
+                                ) : !billing.isSettled ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPaymentTarget(req)}
+                                    title="Settle full payment before marking Completed"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                                  >
+                                    <Lock className="h-3 w-3 text-amber-600" />
+                                    Settle {formatPHP(billing.balance)}
+                                  </button>
+                                ) : isAlreadyScheduled ? (
+                                  <button
+                                    type="button"
                                     onClick={() =>
                                       handleStatusChange(req.request_id, 'Completed')
                                     }
@@ -309,14 +337,15 @@ const ManageRequests = () => {
                                   </button>
                                 ) : (
                                   <button
-                                    onClick={() => setPaymentTarget(req)}
-                                    title="Settle full payment before marking Completed"
-                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                                    type="button"
+                                    onClick={() =>
+                                      setDispatchState({ request: req, isReschedule: false })
+                                    }
+                                    title="Dispatch a technician before completing"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
                                   >
-                                    <Lock className="h-3 w-3 text-amber-600" />
-                                    {billing.quoted > 0
-                                      ? `Settle ${formatPHP(billing.balance)}`
-                                      : 'Awaiting Quote'}
+                                    <Lock className="h-3 w-3 text-slate-400" />
+                                    Unscheduled
                                   </button>
                                 )}
                               </>
@@ -333,7 +362,6 @@ const ManageRequests = () => {
         </div>
       </div>
 
-      {/* Repair Quotation Modal */}
       {quoteTarget && (
         <ItemizedQuoteModal
           request={quoteTarget}
@@ -342,7 +370,6 @@ const ManageRequests = () => {
         />
       )}
 
-      {/* Technician Dispatch / Reschedule Modal */}
       {dispatchState && (
         <TechnicianDispatchModal
           request={dispatchState.request}
@@ -352,7 +379,6 @@ const ManageRequests = () => {
         />
       )}
 
-      {/* Record Payment Modal (Opens when clicking "Settle ₱X,XXX") */}
       {paymentTarget && (
         <PaymentModal
           request={paymentTarget}
@@ -361,15 +387,21 @@ const ManageRequests = () => {
         />
       )}
 
-      {/* Quick Ticket Details Modal */}
       {detailTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl">
+        <div
+          onClick={() => setDetailTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-extrabold text-slate-950">
                 Ticket #{detailTarget.request_id} — {detailTarget.appliance_type}
               </h3>
               <button
+                type="button"
                 onClick={() => setDetailTarget(null)}
                 className="text-slate-400 hover:text-slate-900"
               >
@@ -403,7 +435,7 @@ const ManageRequests = () => {
               )}
               {detailTarget.appliance_image && (
                 <img
-                  src={`http://localhost:5000${detailTarget.appliance_image}`}
+                  src={`${API_BASE_ORIGIN}${detailTarget.appliance_image}`}
                   alt="Uploaded appliance"
                   className="mt-2 max-h-52 w-full rounded-2xl border border-slate-100 object-cover"
                 />

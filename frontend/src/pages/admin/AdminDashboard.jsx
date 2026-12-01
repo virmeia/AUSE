@@ -12,6 +12,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import Layout from '../../components/Layout';
+import StatusBadge from '../../components/StatusBadge';
 import api from '../../api/axios';
 
 const formatPHP = (amount) =>
@@ -135,12 +136,17 @@ const AdminDashboard = () => {
 
   const maxMonthly = Math.max(...monthlyRevenue.map((m) => Number(m.total || 0)), 1);
 
-  // 4. Wave Graph Data: Monthly Logged Tickets vs. Completed Repairs (Jan–Dec)
+  // 4. Wave Graph Data: Monthly Logged Tickets vs. Completed Repairs (Jan–Dec for currentYear)
   const currentYear = new Date().getFullYear();
   const yearlyWaveData = MONTHS.map((month, idx) => {
     const logged = requests.filter((r) => {
       const d = r.created_at ? new Date(r.created_at) : null;
-      return d && !Number.isNaN(d.getTime()) && d.getMonth() === idx;
+      return (
+        d &&
+        !Number.isNaN(d.getTime()) &&
+        d.getFullYear() === currentYear &&
+        d.getMonth() === idx
+      );
     }).length;
 
     const completed = requests.filter((r) => {
@@ -150,6 +156,7 @@ const AdminDashboard = () => {
         r.status === 'Completed' &&
         parsed &&
         !Number.isNaN(parsed.getTime()) &&
+        parsed.getFullYear() === currentYear &&
         parsed.getMonth() === idx
       );
     }).length;
@@ -749,19 +756,7 @@ const AdminDashboard = () => {
                       </td>
                       <td className="px-4 py-3.5 text-slate-600">{r.appliance_type}</td>
                       <td className="px-4 py-3.5">
-                        <span
-                          className={`inline-flex rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                            r.status === 'Completed'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : r.status === 'Cancelled'
-                                ? 'bg-rose-50 text-rose-600'
-                                : r.status === 'Pending'
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : 'bg-blue-50 text-blue-700'
-                          }`}
-                        >
-                          {r.status}
-                        </span>
+                        <StatusBadge status={r.status} />
                       </td>
                       <td className="px-4 py-3.5 font-semibold text-slate-700">
                         {r.estimated_cost ? formatPHP(r.estimated_cost) : 'Pending Quote'}

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
+import StatusBadge from '../../components/StatusBadge';
 import api from '../../api/axios';
 
 const MONTHS = [
@@ -304,6 +305,7 @@ const ExportReports = () => {
               <option value="ALL">All</option>
               <option value="Paid">Paid</option>
               <option value="Partial">Partial</option>
+              <option value="Unpaid">Unpaid</option>
               <option value="Unbilled">Unbilled</option>
             </select>
           </div>
@@ -395,9 +397,7 @@ const ExportReports = () => {
                       </td>
                       <td className="px-4 py-3 text-slate-600">{row.appliance_category}</td>
                       <td className="px-4 py-3">
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                          {row.repair_stage}
-                        </span>
+                        <StatusBadge status={row.repair_stage} />
                       </td>
                       <td className="px-4 py-3 text-slate-700">
                         ₱{Number(row.quoted_fee || 0).toLocaleString()}
@@ -407,12 +407,14 @@ const ExportReports = () => {
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex rounded-lg border px-2.5 py-0.5 text-[11px] font-bold ${
                             row.billing_status === 'Paid'
-                              ? 'bg-emerald-100 text-emerald-700'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                               : row.billing_status === 'Partial'
-                                ? 'bg-amber-100 text-amber-700'
-                                : 'bg-slate-100 text-slate-600'
+                                ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                : row.billing_status === 'Unpaid'
+                                  ? 'border-rose-200 bg-rose-50 text-rose-600'
+                                  : 'border-slate-200 bg-slate-100 text-slate-600'
                           }`}
                         >
                           {row.billing_status}

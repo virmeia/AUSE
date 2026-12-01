@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { UserCheck, Calendar, Clock, X, AlertCircle, ExternalLink } from 'lucide-react';
+import { UserCheck, Calendar, Clock, X, AlertCircle, ExternalLink, Loader2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../api/axios';
 
 const TIME_SLOTS = [
@@ -36,6 +37,8 @@ const TechnicianDispatchModal = ({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const today = new Date().toISOString().split('T')[0];
+
   useEffect(() => {
     api
       .get('/admin/technicians')
@@ -48,6 +51,8 @@ const TechnicianDispatchModal = ({
       .catch(() => setTechnicians([]));
   }, []);
 
+  if (!request) return null;
+
   const handleAssign = async (e) => {
     e.preventDefault();
     setError('');
@@ -59,6 +64,11 @@ const TechnicianDispatchModal = ({
         scheduled_time: scheduledTime,
         reschedule_reason: isReschedule ? rescheduleReason : undefined,
       });
+      toast.success(
+        isReschedule
+          ? `Ticket #${request.request_id} rescheduled!`
+          : `Technician dispatched for Ticket #${request.request_id}!`
+      );
       onAssigned?.();
       onClose();
     } catch (err) {
@@ -69,8 +79,14 @@ const TechnicianDispatchModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl sm:p-8">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl sm:p-8"
+      >
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2.5">
             <div
@@ -92,6 +108,7 @@ const TechnicianDispatchModal = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
           >
@@ -100,7 +117,7 @@ const TechnicianDispatchModal = ({
         </div>
 
         {error && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+          <div className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
@@ -109,7 +126,7 @@ const TechnicianDispatchModal = ({
         <form onSubmit={handleAssign} className="mt-5 space-y-4">
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Select Active Field Technician
               </label>
               <Link
@@ -147,28 +164,29 @@ const TechnicianDispatchModal = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-slate-700">
+              <label className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 <Calendar className="h-3.5 w-3.5 text-blue-600" />
                 Visit Date
               </label>
               <input
                 type="date"
                 required
+                min={today}
                 value={scheduledDate}
                 onChange={(e) => setScheduledDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-slate-700">
+              <label className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 <Clock className="h-3.5 w-3.5 text-blue-600" />
                 Arrival Window
               </label>
               <select
                 value={scheduledTime}
                 onChange={(e) => setScheduledTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
               >
                 {TIME_SLOTS.map((slot) => (
                   <option key={slot} value={slot}>
@@ -181,13 +199,13 @@ const TechnicianDispatchModal = ({
 
           {isReschedule && (
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Reason for Rescheduling (Sent to Customer)
               </label>
               <select
                 value={rescheduleReason}
                 onChange={(e) => setRescheduleReason(e.target.value)}
-                className="w-full rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
+                className="w-full rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
               >
                 {RESCHEDULE_REASONS.map((r) => (
                   <option key={r} value={r}>
@@ -198,7 +216,7 @@ const TechnicianDispatchModal = ({
             </div>
           )}
 
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
               onClick={onClose}
@@ -209,12 +227,13 @@ const TechnicianDispatchModal = ({
             <button
               type="submit"
               disabled={saving}
-              className={`rounded-xl px-5 py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-60 ${
+              className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-60 ${
                 isReschedule
                   ? 'bg-amber-600 hover:bg-amber-700'
                   : 'bg-linear-to-r from-blue-700 to-blue-500 hover:from-blue-800 hover:to-blue-600'
               }`}
             >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {saving
                 ? 'Saving...'
                 : isReschedule

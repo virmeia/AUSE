@@ -20,7 +20,12 @@ const ProtectedRoute = ({ allowedRoles }) => {
 
   // Redirect authenticated users to their own role dashboard if unauthorized
   if (allowedRoles && !allowedRoles.includes(user.role)) {
-    const fallbackPath = user.role === 'admin' ? '/admin/dashboard' : '/customer/dashboard';
+    const fallbackPath =
+      user.role === 'admin'
+        ? '/admin/dashboard'
+        : user.role === 'technician'
+          ? '/technician/jobs'
+          : '/customer/dashboard';
     return <Navigate to={fallbackPath} replace />;
   }
 

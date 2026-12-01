@@ -13,7 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import BillingPreferences from '../../components/BillingPreferences';
-import { PaymentModal } from '../../components/Modals';
+import PaymentModal from '../../components/PaymentModal';
 import api, { downloadReceiptPdf } from '../../api/axios';
 
 const PAYMENT_BADGE = {
@@ -21,6 +21,9 @@ const PAYMENT_BADGE = {
   Partial: 'bg-amber-50 text-amber-700 border-amber-200',
   Unpaid: 'bg-rose-50 text-rose-700 border-rose-200',
 };
+
+const formatPHP = (val) =>
+  `₱${Number(val || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
 
 const Payments = () => {
   const [payments, setPayments] = useState([]);
@@ -33,7 +36,7 @@ const Payments = () => {
   const fetchPayments = async () => {
     try {
       const { data } = await api.get('/admin/payments');
-      setPayments(data);
+      setPayments(Array.isArray(data) ? data : data?.payments || []);
     } catch {
       toast.error('Failed to load payment records.');
     } finally {
@@ -76,7 +79,7 @@ const Payments = () => {
         {/* ── Header + Tab Switcher ─────────────────────────────── */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
               Payments & Billing
             </h1>
             <p className="mt-1 text-sm text-slate-500">
@@ -86,7 +89,6 @@ const Payments = () => {
             </p>
           </div>
 
-          {/* Pill Tab Switcher */}
           <div className="inline-flex self-start rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-2xs sm:self-auto">
             <button
               type="button"
@@ -116,7 +118,7 @@ const Payments = () => {
           </div>
         </div>
 
-        {/* ── TAB 1: TRANSACTION LEDGER (Includes KPI Summary Cards) ── */}
+        {/* ── TAB 1: TRANSACTION LEDGER ─────────────────────────── */}
         {activeTab === 'ledger' ? (
           <div className="space-y-6">
             {/* Summary KPI Cards */}
@@ -127,7 +129,7 @@ const Payments = () => {
                     Total Collected Revenue
                   </p>
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
-                    ₱{totalCollected.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                    {loading ? '—' : formatPHP(totalCollected)}
                   </p>
                   <p className="mt-1 text-[11px] font-semibold text-emerald-600">
                     Verified settled transactions
@@ -144,13 +146,13 @@ const Payments = () => {
                     Outstanding Balances
                   </p>
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
-                    ₱{totalBalance.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                    {loading ? '—' : formatPHP(totalBalance)}
                   </p>
                   <p className="mt-1 text-[11px] font-semibold text-amber-600">
                     Remaining receivables
                   </p>
                 </div>
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-slate-100 shadow-sm shadow-amber-400/30">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/30">
                   <Clock className="h-5 w-5" />
                 </div>
               </div>
@@ -161,7 +163,7 @@ const Payments = () => {
                     Recorded Transactions
                   </p>
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
-                    {payments.length}
+                    {loading ? '—' : payments.length}
                   </p>
                   <p className="mt-1 text-[11px] font-semibold text-blue-600">
                     All logged billing entries
@@ -173,29 +175,31 @@ const Payments = () => {
               </div>
             </div>
 
-            {/* Search & Status Filter */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:flex-row">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by ticket #, customer name, appliance, or method..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-3.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
-                />
-              </div>
+            {/* Sticky Search & Status Filter */}
+            <div className="sticky top-17 z-10 -mx-4 bg-slate-50/95 px-4 py-2 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search by ticket #, customer name, appliance, or method..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-3.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  />
+                </div>
 
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
-              >
-                <option value="ALL">All Payment Statuses</option>
-                <option value="Paid">Paid</option>
-                <option value="Partial">Partial</option>
-                <option value="Unpaid">Unpaid</option>
-              </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
+                >
+                  <option value="ALL">All Payment Statuses</option>
+                  <option value="Paid">Paid</option>
+                  <option value="Partial">Partial</option>
+                  <option value="Unpaid">Unpaid</option>
+                </select>
+              </div>
             </div>
 
             {/* Payments Table */}
@@ -206,7 +210,7 @@ const Payments = () => {
                 </div>
               ) : filteredPayments.length === 0 ? (
                 <div className="p-10 text-center text-xs text-slate-500">
-                  No payment records found. Record a payment from a Completed ticket in Repair Requests.
+                  No payment records found. Record a payment from a ticket in Service Request Queue.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -237,13 +241,13 @@ const Payments = () => {
                             <p className="mt-0.5 text-[11px] text-slate-500">{pay.appliance_type}</p>
                           </td>
                           <td className="px-4 py-3.5 font-semibold text-slate-700">
-                            ₱{Number(pay.total_amount).toLocaleString()}
+                            {formatPHP(pay.total_amount)}
                           </td>
                           <td className="px-4 py-3.5 font-bold text-emerald-600">
-                            ₱{Number(pay.amount_paid).toLocaleString()}
+                            {formatPHP(pay.amount_paid)}
                           </td>
                           <td className="px-4 py-3.5 font-semibold text-slate-700">
-                            ₱{Number(pay.balance).toLocaleString()}
+                            {formatPHP(pay.balance)}
                           </td>
                           <td className="px-4 py-3.5">
                             <span className="font-semibold text-slate-800">{pay.payment_method}</span>
@@ -265,6 +269,7 @@ const Payments = () => {
                           <td className="px-4 py-3.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               <button
+                                type="button"
                                 onClick={() =>
                                   downloadReceiptPdf(pay.request_id).catch(() =>
                                     toast.error('Failed to download PDF receipt.')
@@ -277,6 +282,7 @@ const Payments = () => {
                                 PDF
                               </button>
                               <button
+                                type="button"
                                 onClick={() =>
                                   setEditingPayment({
                                     ...pay,
@@ -299,7 +305,6 @@ const Payments = () => {
             </div>
           </div>
         ) : (
-          /* ── TAB 2: BILLING & SETTLEMENT INFORMATION (Clean Standalone View) ── */
           <BillingPreferences mode="admin" />
         )}
       </div>
