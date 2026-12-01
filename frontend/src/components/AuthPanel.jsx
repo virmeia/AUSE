@@ -1,18 +1,18 @@
 import { CheckCircle2, Snowflake, WashingMachine } from 'lucide-react';
 import auseLogo from '../assets/ause-logo.png';
-import landingPageBg from '../assets/landingpage-bg.png';
+import repairman from '../assets/repairman.png';
 
 const POINTS = ['Upfront Quote Approval', 'No Hidden Charges', '30-Day Service Warranty'];
 
 const AuthPanel = ({ title, subtitle, className = '' }) => (
   <aside className={`relative hidden overflow-hidden text-white md:flex ${className}`}>
     <img
-      src={landingPageBg}
+      src={repairman}
       alt=""
       aria-hidden="true"
-      className="absolute inset-0 h-full w-full object-cover object-center"
+      className="absolute inset-0 h-full w-full object-cover object-[55%_center]"
     />
-    <div className="absolute inset-0 bg-linear-to-br from-slate-950/90 via-blue-950/85 to-cyan-800/70" />
+    <div className="absolute inset-0 bg-linear-to-t from-slate-950/95 via-blue-950/80 to-blue-950/55" />
     <Snowflake className="pointer-events-none absolute -right-8 -top-8 h-44 w-44 rotate-12 text-white/5" />
     <WashingMachine className="pointer-events-none absolute -bottom-10 -left-8 h-44 w-44 -rotate-12 text-white/5" />
 

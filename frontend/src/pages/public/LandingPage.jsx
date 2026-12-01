@@ -17,10 +17,12 @@ import {
   Clock,
   Star,
   Loader2,
+  ArrowUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import auseLogo from '../../assets/ause-logo.png';
 import landingPageBg from '../../assets/landingpage-bg.png';
+import repairman from '../../assets/repairman.png';
 import api from '../../api/axios';
 
 /* ── Page-level CSS (smooth anchor scroll + reviews marquee) ───── */
@@ -181,6 +183,7 @@ const LandingPage = () => {
   const { user } = useAuth();
   const [mounted, setMounted] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [showTop, setShowTop] = useState(false);
   const [inquirySent, setInquirySent] = useState(false);
   const [inquiry, setInquiry] = useState({
     name: '',
@@ -214,7 +217,10 @@ const LandingPage = () => {
 
   // Header: transparent over the hero, turns solid once the page scrolls
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 24);
+      setShowTop(window.scrollY > 600);
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -274,6 +280,27 @@ const LandingPage = () => {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 selection:bg-cyan-100 selection:text-blue-950">
       <style>{PAGE_CSS}</style>
+
+      {/* ── Back to top (appears after scrolling) ───────────────── */}
+      <button
+        type="button"
+        aria-label="Back to top"
+        aria-hidden={!showTop}
+        tabIndex={showTop ? 0 : -1}
+        onClick={() =>
+          window.scrollTo({
+            top: 0,
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+              ? 'auto'
+              : 'smooth',
+          })
+        }
+        className={`fixed bottom-6 right-6 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-linear-to-r from-blue-600 to-cyan-500 text-white shadow-lg shadow-blue-600/30 transition-all duration-300 hover:-translate-y-0.5 ${
+          showTop ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
+        }`}
+      >
+        <ArrowUp className="h-5 w-5" />
+      </button>
 
       {/* ── Navbar: transparent on hero, solid on scroll ───────── */}
       <header
@@ -548,12 +575,12 @@ const LandingPage = () => {
               {/* Left: contact panel */}
               <div className="relative overflow-hidden p-8 text-white sm:p-10 lg:col-span-5">
                 <img
-                  src={landingPageBg}
+                  src={repairman}
                   alt=""
                   aria-hidden="true"
-                  className="absolute inset-0 h-full w-full object-cover object-center"
+                  className="absolute inset-0 h-full w-full object-cover object-[55%_center]"
                 />
-                <div className="absolute inset-0 bg-linear-to-br from-slate-950/95 via-blue-950/90 to-cyan-800/75" />
+                <div className="absolute inset-0 bg-linear-to-t from-slate-950/95 via-blue-950/80 to-blue-950/55" />
                 <Microwave className="pointer-events-none absolute -bottom-8 -right-8 h-40 w-40 -rotate-12 text-white/5" />
 
                 <div className="relative flex h-full flex-col justify-between gap-10">
