@@ -1,9 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   User,
   Mail,
-  Phone,
   MapPin,
   Lock,
   Eye,
@@ -22,11 +21,17 @@ import AuthPanel from '../../components/AuthPanel';
 import auseLogo from '../../assets/ause-logo.png';
 import api from '../../api/axios';
 
-const formatPhilippineMobile = (raw) => {
-  const digits = raw.replace(/\D/g, '').slice(0, 11);
-  if (digits.length <= 4) return digits;
-  if (digits.length <= 7) return `${digits.slice(0, 4)} ${digits.slice(4)}`;
-  return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
+const normalizeLocalPhDigits = (raw = '') => {
+  let digits = String(raw).replace(/\D/g, '');
+  if (digits.startsWith('63')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  return digits.slice(0, 10);
+};
+
+const formatLocalPhDisplay = (digits) => {
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+  return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
 };
 
 const Register = () => {
@@ -53,6 +58,16 @@ const Register = () => {
   const [otpCode, setOtpCode] = useState('');
   const [verifyingCode, setVerifyingCode] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [attemptsLeft, setAttemptsLeft] = useState(3);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
   const pwdChecks = {
     length: formData.password.length >= 8,
@@ -69,10 +84,12 @@ const Register = () => {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    if (name === 'email' && (emailVerified || codeSent)) {
+    if (name === 'email' && (emailVerified || codeSent || cooldown > 0)) {
       setEmailVerified(false);
       setCodeSent(false);
       setOtpCode('');
+      setCooldown(0);
+      setAttemptsLeft(3);
     }
     setFormData((prev) => ({
       ...prev,
@@ -80,7 +97,7 @@ const Register = () => {
         type === 'checkbox'
           ? checked
           : name === 'phone'
-            ? formatPhilippineMobile(value)
+            ? normalizeLocalPhDigits(value)
             : value,
     }));
   };
@@ -97,8 +114,15 @@ const Register = () => {
         full_name: formData.full_name.trim(),
       });
       toast.success(data?.message || 'Verification code sent to your email.');
+      setOtpCode('');
       setCodeSent(true);
+      setCooldown(data?.cooldownSeconds ?? 60);
+      if (typeof data?.attemptsRemaining === 'number') {
+        setAttemptsLeft(data.attemptsRemaining);
+      }
     } catch (err) {
+      const retryAfter = err.response?.data?.retryAfter;
+      if (retryAfter) setCooldown(retryAfter);
       setError(err.response?.data?.message || 'Unable to send verification code.');
     } finally {
       setSendingCode(false);
@@ -130,6 +154,12 @@ const Register = () => {
     e.preventDefault();
     setError('');
 
+    if (!/^9\d{9}$/.test(formData.phone)) {
+      return setError(
+        'Please enter a valid 10-digit Philippine mobile number starting with 9 (e.g. 917 123 4567).'
+      );
+    }
+
     if (!emailVerified) {
       return setError('Please verify your email address first using the 6-digit code.');
     }
@@ -147,7 +177,7 @@ const Register = () => {
       await register({
         full_name: formData.full_name,
         email: formData.email,
-        phone: formData.phone,
+        phone: `+63${formData.phone}`,
         address: formData.address,
         password: formData.password,
         agreed_terms: formData.agreed_terms,
@@ -233,18 +263,22 @@ const Register = () => {
                   >
                     Mobile Number <span className="text-rose-500">*</span>
                   </label>
-                  <div className="relative">
-                    <Phone className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50/80 transition focus-within:border-blue-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-600/15">
+                    <span className="border-r border-slate-200 bg-slate-100/80 px-3 py-2.5 text-sm font-bold text-slate-600 select-none">
+                      +63
+                    </span>
                     <input
                       type="tel"
+                      inputMode="numeric"
                       id="phone"
                       name="phone"
-                      autoComplete="tel"
+                      autoComplete="tel-national"
+                      maxLength={12}
                       required
-                      value={formData.phone}
+                      value={formatLocalPhDisplay(formData.phone)}
                       onChange={handleChange}
-                      placeholder="0917 123 4567"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pr-3.5 pl-10 text-base text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15 sm:text-sm"
+                      placeholder="917 123 4567"
+                      className="w-full bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm"
                     />
                   </div>
                 </div>
@@ -286,11 +320,24 @@ const Register = () => {
                   {!emailVerified && (
                     <button
                       type="button"
-                      disabled={sendingCode || !formData.email.trim()}
+                      disabled={
+                        sendingCode ||
+                        !formData.email.trim() ||
+                        cooldown > 0 ||
+                        attemptsLeft <= 0
+                      }
                       onClick={handleSendCode}
                       className="shrink-0 rounded-xl bg-linear-to-r from-blue-600 to-cyan-500 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {sendingCode ? 'Sending...' : codeSent ? 'Resend' : 'Send Code'}
+                      {sendingCode
+                        ? 'Sending...'
+                        : cooldown > 0
+                          ? `Resend (${cooldown}s)`
+                          : attemptsLeft <= 0
+                            ? 'Limit Reached'
+                            : codeSent
+                              ? `Resend (${attemptsLeft} left)`
+                              : 'Send Code'}
                     </button>
                   )}
                 </div>

@@ -58,6 +58,35 @@ const getVisitStartDateTime = (scheduledDate, scheduledTime) => {
   return new Date(y, m - 1, d, hours, mins, 0, 0);
 };
 
+// Helper: Check if a scheduled date + arrival window has already passed (Asia/Manila)
+const isPastTimeSlot = (scheduledDate, scheduledTime) => {
+  if (!scheduledDate || !scheduledTime) return false;
+
+  const nowManila = new Date(
+    new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' })
+  );
+  const todayStr = [
+    nowManila.getFullYear(),
+    String(nowManila.getMonth() + 1).padStart(2, '0'),
+    String(nowManila.getDate()).padStart(2, '0'),
+  ].join('-');
+
+  const dateStr =
+    scheduledDate instanceof Date
+      ? scheduledDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+      : String(scheduledDate).slice(0, 10);
+
+  if (dateStr < todayStr) return true;
+  if (dateStr > todayStr) return false;
+
+  const range = parseTimeRange(scheduledTime);
+  if (!range) return false;
+
+  const currentMinutes = nowManila.getHours() * 60 + nowManila.getMinutes();
+  // Lock slot once its start time (or window) has already passed today
+  return currentMinutes >= range[0];
+};
+
 // Helper: Check & send 24-hour reminder notification for upcoming scheduled visits
 const checkAndSend24hReminders = async (customerId) => {
   try {
@@ -453,6 +482,12 @@ const scheduleVisit = async (req, res) => {
 
   if (!scheduled_date || !scheduled_time) {
     return res.status(400).json({ message: 'Scheduled date and time slot are required.' });
+  }
+
+  if (isPastTimeSlot(scheduled_date, scheduled_time)) {
+    return res.status(400).json({
+      message: 'Selected time slot has already passed for today. Please choose a later slot or future date.',
+    });
   }
 
   try {

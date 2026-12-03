@@ -4,6 +4,10 @@ const pool = require('../config/db');
 const logActivity = require('../utils/activityLogger');
 const { sendUserEmail, sendVerificationCodeEmail } = require('../utils/mailer');
 
+const OTP_COOLDOWN_SECONDS = 60;
+const OTP_WINDOW_MINUTES = 15;
+const OTP_MAX_SENDS = 3;
+
 const generateToken = (user) => {
   return jwt.sign(
     {
@@ -16,16 +20,47 @@ const generateToken = (user) => {
   );
 };
 
+const normalizePhPhone = (raw = '') => {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return null;
+  if (digits.startsWith('63')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  digits = digits.slice(0, 10);
+  return /^9\d{9}$/.test(digits) ? `+63${digits}` : String(raw).trim();
+};
+
 const ensureVerificationTable = async () => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS email_verifications (
       email VARCHAR(150) PRIMARY KEY,
       code VARCHAR(6) NOT NULL,
       verified TINYINT(1) NOT NULL DEFAULT 0,
+      send_count INT NOT NULL DEFAULT 1,
+      last_sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      window_start DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       expires_at DATETIME NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
+
+  // Ensure rate-limit columns exist on pre-existing tables
+  const [cols] = await pool.query("SHOW COLUMNS FROM email_verifications");
+  const names = new Set(cols.map((c) => c.Field));
+  if (!names.has('send_count')) {
+    await pool.query(
+      'ALTER TABLE email_verifications ADD COLUMN send_count INT NOT NULL DEFAULT 1 AFTER verified'
+    );
+  }
+  if (!names.has('last_sent_at')) {
+    await pool.query(
+      'ALTER TABLE email_verifications ADD COLUMN last_sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER send_count'
+    );
+  }
+  if (!names.has('window_start')) {
+    await pool.query(
+      'ALTER TABLE email_verifications ADD COLUMN window_start DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER last_sent_at'
+    );
+  }
 };
 
 // @desc    Send 6-digit OTP to verify email ownership before registration
@@ -50,20 +85,69 @@ const sendVerification = async (req, res) => {
       return res.status(409).json({ message: 'An account with this email already exists.' });
     }
 
+    const [[prev]] = await pool.query(
+      `SELECT
+         send_count,
+         TIMESTAMPDIFF(SECOND, last_sent_at, NOW()) AS seconds_since_last,
+         TIMESTAMPDIFF(SECOND, window_start, NOW()) AS seconds_since_window
+       FROM email_verifications
+       WHERE email = ?`,
+      [email]
+    );
+
+    let nextSendCount = 1;
+    let resetWindow = true;
+
+    if (prev) {
+      const secSinceLast = Number(prev.seconds_since_last ?? 9999);
+      const secSinceWindow = Number(prev.seconds_since_window ?? 9999);
+
+      if (secSinceLast < OTP_COOLDOWN_SECONDS) {
+        const waitSeconds = OTP_COOLDOWN_SECONDS - secSinceLast;
+        return res.status(429).json({
+          message: `Please wait ${waitSeconds}s before requesting a new code.`,
+          retryAfter: waitSeconds,
+        });
+      }
+
+      if (secSinceWindow < OTP_WINDOW_MINUTES * 60) {
+        resetWindow = false;
+        const currentCount = Number(prev.send_count || 1);
+        if (currentCount >= OTP_MAX_SENDS) {
+          const resetMinutes = Math.max(
+            1,
+            Math.ceil((OTP_WINDOW_MINUTES * 60 - secSinceWindow) / 60)
+          );
+          return res.status(429).json({
+            message: `Maximum verification attempts reached. Please try again in ${resetMinutes} minute(s).`,
+          });
+        }
+        nextSendCount = currentCount + 1;
+      }
+    }
+
+    // Overwriting the row immediately expires/invalidates any previous OTP code
     const code = String(Math.floor(100000 + Math.random() * 900000));
     await pool.query(
-      `INSERT INTO email_verifications (email, code, verified, expires_at)
-       VALUES (?, ?, 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE))
+      `INSERT INTO email_verifications (email, code, verified, send_count, last_sent_at, window_start, expires_at)
+       VALUES (?, ?, 0, 1, NOW(), NOW(), DATE_ADD(NOW(), INTERVAL 10 MINUTE))
        ON DUPLICATE KEY UPDATE
          code = VALUES(code),
          verified = 0,
+         send_count = ?,
+         last_sent_at = NOW(),
+         window_start = ${resetWindow ? 'NOW()' : 'window_start'},
          expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE)`,
-      [email, code]
+      [email, code, nextSendCount]
     );
 
     await sendVerificationCodeEmail({ to: email, fullName: full_name, code });
 
-    res.json({ message: `Verification code sent to ${email}.` });
+    res.json({
+      message: `Verification code sent to ${email}.`,
+      cooldownSeconds: OTP_COOLDOWN_SECONDS,
+      attemptsRemaining: Math.max(0, OTP_MAX_SENDS - nextSendCount),
+    });
   } catch (error) {
     console.error('Send Verification Error:', error);
     res.status(500).json({ message: 'Failed to send verification code.' });
@@ -96,7 +180,9 @@ const verifyEmail = async (req, res) => {
       return res.status(400).json({ message: 'Code has expired. Please click Resend.' });
     }
     if (record.code !== code) {
-      return res.status(400).json({ message: 'Invalid verification code.' });
+      return res.status(400).json({
+        message: 'Invalid code. If you clicked Resend, please use the newest code sent to your email.',
+      });
     }
 
     await pool.query(
@@ -118,12 +204,18 @@ const registerUser = async (req, res) => {
   const full_name = req.body.full_name?.trim();
   const email = req.body.email?.trim().toLowerCase();
   const password = req.body.password;
-  const phone_number = req.body.phone_number || req.body.phone || null;
+  const phone_number = normalizePhPhone(req.body.phone_number || req.body.phone);
   const default_address = req.body.default_address || req.body.address || null;
   const agreed_terms = req.body.agreed_terms;
 
   if (!full_name || !email || !password) {
     return res.status(400).json({ message: 'Full name, email, and password are required.' });
+  }
+
+  if (!phone_number || !/^\+639\d{9}$/.test(phone_number)) {
+    return res.status(400).json({
+      message: 'Please provide a valid 10-digit Philippine mobile number (+639XXXXXXXXX).',
+    });
   }
 
   if (!agreed_terms) {
@@ -271,7 +363,7 @@ const getProfile = async (req, res) => {
 // @access  Private
 const updateProfile = async (req, res) => {
   const full_name = req.body.full_name?.trim();
-  const phone_number = req.body.phone_number?.trim() || null;
+  const phone_number = normalizePhPhone(req.body.phone_number) || req.body.phone_number?.trim() || null;
   const default_address = req.body.default_address?.trim() || null;
 
   if (!full_name) {
