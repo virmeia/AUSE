@@ -2,7 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const logActivity = require('../utils/activityLogger');
-const { sendUserEmail } = require('../utils/mailer');
+const { sendUserEmail, sendVerificationCodeEmail } = require('../utils/mailer');
 
 const generateToken = (user) => {
   return jwt.sign(
@@ -14,6 +14,101 @@ const generateToken = (user) => {
     process.env.JWT_SECRET,
     { expiresIn: '7d' }
   );
+};
+
+const ensureVerificationTable = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS email_verifications (
+      email VARCHAR(150) PRIMARY KEY,
+      code VARCHAR(6) NOT NULL,
+      verified TINYINT(1) NOT NULL DEFAULT 0,
+      expires_at DATETIME NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+};
+
+// @desc    Send 6-digit OTP to verify email ownership before registration
+// @route   POST /api/auth/send-verification
+// @access  Public
+const sendVerification = async (req, res) => {
+  const email = req.body.email?.trim().toLowerCase();
+  const full_name = req.body.full_name?.trim() || '';
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ message: 'Please enter a valid email address.' });
+  }
+
+  try {
+    await ensureVerificationTable();
+
+    const [existing] = await pool.query(
+      'SELECT user_id FROM users WHERE LOWER(TRIM(email)) = ?',
+      [email]
+    );
+    if (existing.length > 0) {
+      return res.status(409).json({ message: 'An account with this email already exists.' });
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    await pool.query(
+      `INSERT INTO email_verifications (email, code, verified, expires_at)
+       VALUES (?, ?, 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE))
+       ON DUPLICATE KEY UPDATE
+         code = VALUES(code),
+         verified = 0,
+         expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE)`,
+      [email, code]
+    );
+
+    await sendVerificationCodeEmail({ to: email, fullName: full_name, code });
+
+    res.json({ message: `Verification code sent to ${email}.` });
+  } catch (error) {
+    console.error('Send Verification Error:', error);
+    res.status(500).json({ message: 'Failed to send verification code.' });
+  }
+};
+
+// @desc    Confirm 6-digit OTP code entered by user
+// @route   POST /api/auth/verify-email
+// @access  Public
+const verifyEmail = async (req, res) => {
+  const email = req.body.email?.trim().toLowerCase();
+  const code = String(req.body.code || '').trim();
+
+  if (!email || !code) {
+    return res.status(400).json({ message: 'Email and 6-digit code are required.' });
+  }
+
+  try {
+    await ensureVerificationTable();
+
+    const [[record]] = await pool.query(
+      'SELECT * FROM email_verifications WHERE email = ?',
+      [email]
+    );
+
+    if (!record) {
+      return res.status(400).json({ message: 'Please request a verification code first.' });
+    }
+    if (new Date(record.expires_at) < new Date()) {
+      return res.status(400).json({ message: 'Code has expired. Please click Resend.' });
+    }
+    if (record.code !== code) {
+      return res.status(400).json({ message: 'Invalid verification code.' });
+    }
+
+    await pool.query(
+      'UPDATE email_verifications SET verified = 1 WHERE email = ?',
+      [email]
+    );
+
+    res.json({ message: 'Email verified!' });
+  } catch (error) {
+    console.error('Verify Email Error:', error);
+    res.status(500).json({ message: 'Server error verifying email.' });
+  }
 };
 
 // @desc    Register a new customer account
@@ -36,6 +131,18 @@ const registerUser = async (req, res) => {
   }
 
   try {
+    await ensureVerificationTable();
+
+    const [[verRecord]] = await pool.query(
+      'SELECT verified FROM email_verifications WHERE email = ?',
+      [email]
+    );
+    if (!verRecord || Number(verRecord.verified) !== 1) {
+      return res.status(400).json({
+        message: 'Please verify your email address using the 6-digit code first.',
+      });
+    }
+
     const [existing] = await pool.query(
       'SELECT user_id FROM users WHERE LOWER(TRIM(email)) = ?',
       [email]
@@ -52,6 +159,8 @@ const registerUser = async (req, res) => {
        VALUES (?, ?, ?, ?, ?, 'customer', 1)`,
       [full_name, email, password_hash, phone_number, default_address]
     );
+
+    await pool.query('DELETE FROM email_verifications WHERE email = ?', [email]);
 
     const newUser = {
       user_id: result.insertId,
@@ -102,7 +211,6 @@ const loginUser = async (req, res) => {
 
     const user = rows[0];
 
-    // Block deactivated technicians or suspended accounts if is_available = 0
     if (user.role === 'technician' && Number(user.is_available) === 0) {
       return res.status(403).json({
         message: 'Your technician account is currently inactive. Contact the administrator.',
@@ -216,7 +324,6 @@ const changePassword = async (req, res) => {
     });
   }
 
-  // Strong password policy: min 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special char
   const strongRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
   if (!strongRegex.test(new_password)) {
     return res.status(400).json({
@@ -237,7 +344,7 @@ const changePassword = async (req, res) => {
     const user = rows[0];
     const isMatch = await bcrypt.compare(current_password, user.password_hash);
     if (!isMatch) {
-      return res.status(401).json({ message: 'Current password is incorrect.' });
+      return res.status(400).json({ message: 'Current password is incorrect.' });
     }
 
     const salt = await bcrypt.genSalt(12);
@@ -270,6 +377,8 @@ const changePassword = async (req, res) => {
 };
 
 module.exports = {
+  sendVerification,
+  verifyEmail,
   registerUser,
   loginUser,
   getProfile,

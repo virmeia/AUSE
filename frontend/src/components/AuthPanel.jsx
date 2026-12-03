@@ -1,5 +1,4 @@
-import { CheckCircle2, Snowflake, WashingMachine } from 'lucide-react';
-import auseLogo from '../assets/ause-logo.png';
+import { CheckCircle2, Snowflake, WashingMachine, Wrench } from 'lucide-react';
 import repairman from '../assets/repairman.png';
 
 const POINTS = ['Upfront Quote Approval', 'No Hidden Charges', '30-Day Service Warranty'];
@@ -12,14 +11,14 @@ const AuthPanel = ({ title, subtitle, className = '' }) => (
       aria-hidden="true"
       className="absolute inset-0 h-full w-full object-cover object-[55%_center]"
     />
-    <div className="absolute inset-0 bg-linear-to-t from-slate-950/95 via-blue-950/80 to-blue-950/55" />
+    <div className="absolute inset-0 bg-linear-to-t from-slate-950/95 via-blue-950/75 to-blue-950/35" />
     <Snowflake className="pointer-events-none absolute -right-8 -top-8 h-44 w-44 rotate-12 text-white/5" />
     <WashingMachine className="pointer-events-none absolute -bottom-10 -left-8 h-44 w-44 -rotate-12 text-white/5" />
 
     <div className="relative flex w-full flex-col justify-between gap-10 p-10">
-      <div className="flex items-center gap-2.5">
-        <img src={auseLogo} alt="" aria-hidden="true" className="h-9 w-auto object-contain brightness-0 invert" />
-        <span className="text-xl font-black tracking-tight">AUSE</span>
+      <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-bold tracking-wide text-white backdrop-blur-md">
+        <Wrench className="h-3.5 w-3.5 shrink-0 text-white" />
+        <span>Appliance Utility Service &amp; Engagement</span>
       </div>
 
       <div>

@@ -19,48 +19,50 @@ const FALLBACK_APPLIANCE_OPTIONS = [
   'Refrigerator',
   'Air Conditioner',
   'Washing Machine',
-  'Microwave / Oven',
-  'Electric Fan / Air Cooler',
-  'Television / Home Audio',
-  'Water Dispenser / Heater',
+  'Microwave Oven',
+  'Electric Fan',
   'Other Home Appliance',
 ];
 
+const isOtherOption = (val = '') =>
+  String(val).trim().toLowerCase().includes('other');
+
 const normalizeApplianceOption = (rawType = '', optionsList = FALLBACK_APPLIANCE_OPTIONS) => {
   const clean = String(rawType).trim().toLowerCase();
-  if (!clean) return '';
+  if (!clean) return { selected: '', custom: '' };
 
   const exact = optionsList.find((opt) => opt.toLowerCase() === clean);
-  if (exact) return exact;
+  if (exact) return { selected: exact, custom: '' };
 
   if (clean.includes('microwave') || clean.includes('oven')) {
-    return optionsList.find((o) => o.toLowerCase().includes('microwave')) || rawType;
+    const match = optionsList.find((o) => o.toLowerCase().includes('microwave'));
+    if (match) return { selected: match, custom: '' };
   }
   if (
     clean.includes('aircon') ||
     clean.includes('air con') ||
     clean.includes('air conditioner') ||
-    clean.includes('ac')
+    clean === 'ac'
   ) {
-    return optionsList.find((o) => o.toLowerCase().includes('air conditioner')) || rawType;
+    const match = optionsList.find((o) => o.toLowerCase().includes('air conditioner'));
+    if (match) return { selected: match, custom: '' };
   }
   if (clean.includes('ref') || clean.includes('fridge')) {
-    return optionsList.find((o) => o.toLowerCase().includes('refrigerator')) || rawType;
+    const match = optionsList.find((o) => o.toLowerCase().includes('refrigerator'));
+    if (match) return { selected: match, custom: '' };
   }
   if (clean.includes('wash')) {
-    return optionsList.find((o) => o.toLowerCase().includes('washing')) || rawType;
+    const match = optionsList.find((o) => o.toLowerCase().includes('washing'));
+    if (match) return { selected: match, custom: '' };
   }
   if (clean.includes('fan') || clean.includes('cooler')) {
-    return optionsList.find((o) => o.toLowerCase().includes('fan')) || rawType;
-  }
-  if (clean.includes('tv') || clean.includes('television') || clean.includes('audio')) {
-    return optionsList.find((o) => o.toLowerCase().includes('television')) || rawType;
-  }
-  if (clean.includes('dispenser') || clean.includes('heater')) {
-    return optionsList.find((o) => o.toLowerCase().includes('dispenser')) || rawType;
+    const match = optionsList.find((o) => o.toLowerCase().includes('fan'));
+    if (match) return { selected: match, custom: '' };
   }
 
-  return optionsList.includes('Other Home Appliance') ? 'Other Home Appliance' : rawType;
+  const otherOpt =
+    optionsList.find((o) => isOtherOption(o)) || 'Other Home Appliance';
+  return { selected: otherOpt, custom: String(rawType).trim() };
 };
 
 const NewRequest = () => {
@@ -70,6 +72,7 @@ const NewRequest = () => {
 
   const [applianceOptions, setApplianceOptions] = useState(FALLBACK_APPLIANCE_OPTIONS);
   const [applianceType, setApplianceType] = useState('');
+  const [customApplianceType, setCustomApplianceType] = useState('');
   const [brandModel, setBrandModel] = useState('');
   const [problemDescription, setProblemDescription] = useState('');
   const [serviceAddress, setServiceAddress] = useState('');
@@ -100,7 +103,7 @@ const NewRequest = () => {
   const applyAppliancePrefill = useCallback(
     (appliance, showToast = false) => {
       if (!appliance) return;
-      const normalizedType = normalizeApplianceOption(
+      const { selected, custom } = normalizeApplianceOption(
         appliance.appliance_type,
         applianceOptions
       );
@@ -109,7 +112,8 @@ const NewRequest = () => {
           ? String(appliance.appliance_id)
           : ''
       );
-      setApplianceType(normalizedType);
+      setApplianceType(selected);
+      setCustomApplianceType(custom);
       setBrandModel(appliance.brand_model || '');
       if (showToast) {
         toast.success(`Loaded ${appliance.appliance_type} from My Appliances!`, {
@@ -154,6 +158,7 @@ const NewRequest = () => {
   const handleClearQuickFill = () => {
     setSelectedApplianceId('');
     setApplianceType('');
+    setCustomApplianceType('');
     setBrandModel('');
   };
 
@@ -178,11 +183,22 @@ const NewRequest = () => {
     setImagePreview(null);
   };
 
+  const showSpecifyInput = isOtherOption(applianceType);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!applianceType) {
       return toast.error('Please select the type of appliance.');
     }
+
+    const finalApplianceType = showSpecifyInput
+      ? customApplianceType.trim()
+      : applianceType;
+
+    if (showSpecifyInput && !finalApplianceType) {
+      return toast.error('Please specify your appliance type (e.g., Television, Rice Cooker).');
+    }
+
     if (!preferredDate) {
       return toast.error('Please choose your preferred visit date.');
     }
@@ -190,7 +206,7 @@ const NewRequest = () => {
     setSubmitting(true);
     try {
       const formData = new FormData();
-      formData.append('appliance_type', applianceType);
+      formData.append('appliance_type', finalApplianceType);
       formData.append('brand_model', brandModel);
       formData.append('problem_description', problemDescription);
       formData.append('service_address', serviceAddress);
@@ -295,8 +311,12 @@ const NewRequest = () => {
                   required
                   value={applianceType}
                   onChange={(e) => {
+                    const nextVal = e.target.value;
                     setSelectedApplianceId('');
-                    setApplianceType(e.target.value);
+                    setApplianceType(nextVal);
+                    if (!isOtherOption(nextVal)) {
+                      setCustomApplianceType('');
+                    }
                   }}
                   className={`w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm focus:border-blue-600 focus:outline-none ${
                     applianceType === '' ? 'text-slate-400' : 'text-slate-800'
@@ -327,6 +347,27 @@ const NewRequest = () => {
               />
             </div>
           </div>
+
+          {/* Conditional "Specify Appliance Type" Input when Other Home Appliance is selected */}
+          {showSpecifyInput && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
+              <label
+                htmlFor="specify-appliance"
+                className="mb-1.5 block text-xs font-bold text-slate-800"
+              >
+                Specify Appliance Type <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="specify-appliance"
+                type="text"
+                required
+                value={customApplianceType}
+                onChange={(e) => setCustomApplianceType(e.target.value)}
+                placeholder="e.g., Television, Water Dispenser, Induction Cooker"
+                className="w-full rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+          )}
 
           {/* Problem Description */}
           <div>

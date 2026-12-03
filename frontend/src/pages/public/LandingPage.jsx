@@ -398,12 +398,11 @@ const LandingPage = () => {
           </div>
 
           <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-6xl sm:leading-[1.12]">
-            Home appliance repair, <span className="text-cyan-300">quoted transparently.</span>
+            Sirang home appliance? <span className="text-cyan-300">Ipa-AUSE mo na!</span>
           </h1>
 
           <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-blue-100 sm:text-lg">
-            Submit your appliance issue online, review and approve your repair estimate upfront,
-            and track your scheduled technician visit in one clean portal.
+            Book a home repair online, approve your transparent quote upfront, and track your technician’s visit—all in one place.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -539,7 +538,15 @@ const LandingPage = () => {
           </div>
 
           {useMarquee ? (
-            <div className="ause-marquee mt-10 overflow-hidden mask-[linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]">
+            <div
+              className="ause-marquee mt-10 overflow-hidden"
+              style={{
+                maskImage:
+                  'linear-gradient(to right, transparent, black 8%, black 92%, transparent)',
+                WebkitMaskImage:
+                  'linear-gradient(to right, transparent, black 8%, black 92%, transparent)',
+              }}
+            >
               <div
                 className="ause-marquee-track flex w-max"
                 style={{ animationDuration: `${marqueeBase.length * 7}s` }}

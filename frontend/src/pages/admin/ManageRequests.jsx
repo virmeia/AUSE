@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   Plus,
   Trash2,
+  GripVertical,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -49,9 +50,11 @@ const ManageRequests = () => {
   const [categories, setCategories] = useState([]);
   const [loadingCategories, setLoadingCategories] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [addingCategory, setAddingCategory] = useState(false);
   const [deleteCategoryTarget, setDeleteCategoryTarget] = useState(null);
   const [deletingCategory, setDeletingCategory] = useState(false);
+  const [savingCategories, setSavingCategories] = useState(false);
+  const [hasCategoryChanges, setHasCategoryChanges] = useState(false);
+  const [draggedIndex, setDraggedIndex] = useState(null);
 
   const fetchRequests = async () => {
     setLoading(true);
@@ -87,6 +90,7 @@ const ManageRequests = () => {
     try {
       const { data } = await api.get('/services?all=1');
       setCategories(Array.isArray(data) ? data : []);
+      setHasCategoryChanges(false);
     } catch {
       toast.error('Failed to load appliance categories.');
     } finally {
@@ -99,45 +103,88 @@ const ManageRequests = () => {
     fetchCategories();
   };
 
-  const handleAddCategory = async (e) => {
+  const closeCategoriesModal = () => {
+    setCategoriesOpen(false);
+    setDeleteCategoryTarget(null);
+    setHasCategoryChanges(false);
+    setNewCategoryName('');
+    setDraggedIndex(null);
+  };
+
+  const handleAddCategory = (e) => {
     e.preventDefault();
     const trimmed = newCategoryName.trim();
     if (!trimmed) return;
-    setAddingCategory(true);
-    try {
-      const { data } = await api.post('/services', { name: trimmed });
-      toast.success(data?.message || 'Appliance type added.');
-      setNewCategoryName('');
-      fetchCategories();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to add appliance type.');
-    } finally {
-      setAddingCategory(false);
+
+    const alreadyExists = categories.some(
+      (c) => c.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (alreadyExists) {
+      return toast.error('That appliance category already exists.');
     }
+
+    setCategories((prev) => [
+      ...prev,
+      {
+        category_id: `temp-${Date.now()}`,
+        name: trimmed,
+        is_available: 1,
+        isNew: true,
+      },
+    ]);
+    setNewCategoryName('');
+    setHasCategoryChanges(true);
   };
 
-  const handleToggleCategory = async (cat) => {
-    const nextState = !cat.is_available;
+  const handleToggleCategory = (cat) => {
     setCategories((prev) =>
       prev.map((c) =>
-        c.category_id === cat.category_id ? { ...c, is_available: nextState ? 1 : 0 } : c
+        c.category_id === cat.category_id
+          ? { ...c, is_available: c.is_available ? 0 : 1 }
+          : c
       )
     );
+    setHasCategoryChanges(true);
+  };
+
+  const handleDropCategory = (targetIndex) => {
+    if (draggedIndex === null || draggedIndex === targetIndex) {
+      setDraggedIndex(null);
+      return;
+    }
+    const nextList = [...categories];
+    const [moved] = nextList.splice(draggedIndex, 1);
+    nextList.splice(targetIndex, 0, moved);
+    setCategories(nextList);
+    setDraggedIndex(null);
+    setHasCategoryChanges(true);
+  };
+
+  const handleSaveCategories = async () => {
+    if (!hasCategoryChanges) return;
+    setSavingCategories(true);
     try {
-      await api.put(`/services/${cat.category_id}`, {
-        is_available: nextState,
-      });
-      toast.success(
-        `${cat.name} is now ${nextState ? 'visible' : 'hidden'} in Customer booking.`
-      );
-    } catch {
-      toast.error('Failed to update availability.');
-      fetchCategories();
+      const { data } = await api.put('/services/sync', { categories });
+      toast.success(data?.message || 'Appliance types saved!');
+      await fetchCategories();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save appliance types.');
+    } finally {
+      setSavingCategories(false);
     }
   };
 
   const confirmDeleteCategory = async () => {
     if (!deleteCategoryTarget) return;
+
+    if (deleteCategoryTarget.isNew) {
+      setCategories((prev) =>
+        prev.filter((c) => c.category_id !== deleteCategoryTarget.category_id)
+      );
+      setDeleteCategoryTarget(null);
+      return;
+    }
+
     setDeletingCategory(true);
     try {
       const { data } = await api.delete(`/services/${deleteCategoryTarget.category_id}`);
@@ -507,13 +554,10 @@ const ManageRequests = () => {
         </div>
       </div>
 
-      {/* Supported Appliance Types Modal */}
+      {/* Supported Appliance Types Modal (Staged Add + Drag-and-Drop Re-order + Toggle + Save Changes) */}
       {categoriesOpen && (
         <div
-          onClick={() => {
-            setCategoriesOpen(false);
-            setDeleteCategoryTarget(null);
-          }}
+          onClick={closeCategoriesModal}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
         >
           <div
@@ -526,15 +570,12 @@ const ManageRequests = () => {
                   Supported Appliance Types
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Toggle or remove appliances shown in the Customer repair booking form.
+                  Add, drag to reorder, toggle visibility, or remove booking options.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setCategoriesOpen(false);
-                  setDeleteCategoryTarget(null);
-                }}
+                onClick={closeCategoriesModal}
                 className="text-slate-400 hover:text-slate-900"
               >
                 <XCircle className="h-5 w-5" />
@@ -551,7 +592,7 @@ const ManageRequests = () => {
               />
               <button
                 type="submit"
-                disabled={addingCategory || !newCategoryName.trim()}
+                disabled={!newCategoryName.trim()}
                 className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-blue-700 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -597,22 +638,42 @@ const ManageRequests = () => {
                   No appliance categories found.
                 </p>
               ) : (
-                categories.map((cat) => {
+                categories.map((cat, idx) => {
                   const isActive = Boolean(cat.is_available);
+                  const isDragging = draggedIndex === idx;
                   return (
                     <div
                       key={cat.category_id}
-                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                      draggable={!savingCategories}
+                      onDragStart={() => setDraggedIndex(idx)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => handleDropCategory(idx)}
+                      onDragEnd={() => setDraggedIndex(null)}
+                      title="Drag to reorder"
+                      className={`flex cursor-grab items-center justify-between gap-2 px-3.5 py-2.5 text-xs transition active:cursor-grabbing ${
+                        isDragging ? 'bg-blue-50/80 opacity-60' : 'hover:bg-slate-50/80'
+                      }`}
                     >
-                      <span
-                        className={`font-semibold ${
-                          isActive ? 'text-slate-900' : 'text-slate-400 line-through'
-                        }`}
-                      >
-                        {cat.name}
-                      </span>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <GripVertical className="h-4 w-4 shrink-0 text-slate-300" />
+                        <span className="w-4 shrink-0 text-[10px] font-bold text-slate-400">
+                          {idx + 1}.
+                        </span>
+                        <span
+                          className={`truncate font-semibold ${
+                            isActive ? 'text-slate-900' : 'text-slate-400 line-through'
+                          }`}
+                        >
+                          {cat.name}
+                        </span>
+                        {cat.isNew && (
+                          <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">
+                            New
+                          </span>
+                        )}
+                      </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleToggleCategory(cat)}
@@ -638,6 +699,31 @@ const ManageRequests = () => {
                   );
                 })
               )}
+            </div>
+
+            {/* Footer Actions */}
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
+              <span className="text-[11px] font-medium text-slate-400">
+                {hasCategoryChanges ? 'Unsaved changes' : 'All changes saved'}
+              </span>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={closeCategoriesModal}
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasCategoryChanges || savingCategories}
+                  onClick={handleSaveCategories}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {savingCategories ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -18,6 +18,7 @@ import {
   Flame,
   FileDown,
   RotateCcw,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -110,6 +111,9 @@ const CustomerDashboard = () => {
     )
   ).length;
   const completedCount = requests.filter((r) => r.status === 'Completed').length;
+  const closedCount = requests.filter((r) =>
+    ['Rejected', 'Quote Rejected', 'Cancelled'].includes(r.status)
+  ).length;
 
   const filteredRequests = requests.filter((req) => {
     if (filterStatus === 'ACTION' && req.status !== 'Quoted') return false;
@@ -119,6 +123,11 @@ const CustomerDashboard = () => {
     )
       return false;
     if (filterStatus === 'COMPLETED' && req.status !== 'Completed') return false;
+    if (
+      filterStatus === 'CLOSED' &&
+      !['Rejected', 'Quote Rejected', 'Cancelled'].includes(req.status)
+    )
+      return false;
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -163,7 +172,7 @@ const CustomerDashboard = () => {
           />
           <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-cyan-100">
+              <p className="text-sm font-semibold text-cyan-100">
                 Welcome, {firstName}
               </p>
               <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
@@ -204,61 +213,107 @@ const CustomerDashboard = () => {
             <button
               type="button"
               onClick={() => setFilterStatus('ACTION')}
-              className="self-start rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-95 sm:self-auto"
+              className="self-start rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:opacity-95 sm:self-auto"
             >
               Review Quote
             </button>
           </div>
         )}
 
-        {/* Filter Pills + Search */}
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="flex flex-wrap gap-2">
+        {/* Filter tabs + Search */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div
+            role="tablist"
+            aria-label="Filter repair requests"
+            className="flex w-full gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1 lg:w-auto"
+          >
             {[
               { key: 'ALL', label: 'All', count: totalRequests },
-              { key: 'ACTIVE', label: 'In Progress', count: activeCount },
+              { key: 'ACTIVE', label: 'Active', count: activeCount },
               { key: 'ACTION', label: 'Needs Approval', count: actionNeededCount },
               { key: 'COMPLETED', label: 'Completed', count: completedCount },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setFilterStatus(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition ${
-                  filterStatus === tab.key
-                    ? 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs shadow-blue-600/20'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {tab.label}
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                    filterStatus === tab.key
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-100 text-slate-500'
+              { key: 'CLOSED', label: 'Closed', count: closedCount },
+            ].map((tab) => {
+              const active = filterStatus === tab.key;
+              const needsAttention = tab.key === 'ACTION' && tab.count > 0;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setFilterStatus(tab.key)}
+                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${
+                    active
+                      ? 'bg-white text-blue-700 shadow-sm'
+                      : tab.count === 0
+                        ? 'text-slate-400 hover:text-slate-600'
+                        : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {tab.count}
-                </span>
-              </button>
-            ))}
+                  {tab.label}
+                  <span
+                    className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-xs font-extrabold ${
+                      needsAttention
+                        ? 'bg-amber-100 text-amber-700'
+                        : active
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-white text-slate-500'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <div className="relative w-full lg:w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search appliance or issue..."
-              className="w-full rounded-full border border-slate-200 bg-white py-2 pr-4 pl-9 text-xs text-slate-800 outline-none focus:border-blue-500"
+              aria-label="Search repair requests"
+              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pr-9 pl-10 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-600/15"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery('')}
+                className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
 
         {loading ? (
           <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white">
             <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+          </div>
+        ) : filteredRequests.length === 0 && requests.length > 0 ? (
+          <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+              <Search className="h-6 w-6" />
+            </div>
+            <h3 className="mt-3 text-base font-extrabold text-slate-900">Nothing in this view</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              No requests match the current filter or search.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setFilterStatus('ALL');
+                setSearchQuery('');
+              }}
+              className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              Show all requests
+            </button>
           </div>
         ) : filteredRequests.length === 0 ? (
           <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center">
@@ -273,7 +328,7 @@ const CustomerDashboard = () => {
             </p>
             <Link
               to="/customer/new-request"
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-5 py-2.5 text-xs font-bold text-white shadow-xs"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-5 py-2.5 text-sm font-bold text-white shadow-xs"
             >
               <Plus className="h-4 w-4" />
               Book a Repair
@@ -286,8 +341,11 @@ const CustomerDashboard = () => {
               <section className="space-y-3.5">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-cyan-500" />
-                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                    Active & Ongoing Repairs ({activeRequests.length})
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Active repairs{' '}
+                    <span className="ml-1 text-sm font-semibold text-slate-400">
+                      {activeRequests.length}
+                    </span>
                   </h2>
                 </div>
 
@@ -364,7 +422,7 @@ const CustomerDashboard = () => {
                                     }`}
                                   />
                                   <p
-                                    className={`text-[10px] font-bold ${
+                                    className={`text-xs font-bold ${
                                       done ? 'text-blue-700' : 'text-slate-400'
                                     }`}
                                   >
@@ -434,8 +492,11 @@ const CustomerDashboard = () => {
             {/* ── SECTION 2: COMPLETED & PAST SERVICE HISTORY (Clean Visual Cards) ── */}
             {pastRequests.length > 0 && (
               <section className="space-y-3.5">
-                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                  Service History ({pastRequests.length})
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Service history{' '}
+                  <span className="ml-1 text-sm font-semibold text-slate-400">
+                    {pastRequests.length}
+                  </span>
                 </h2>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -483,12 +544,12 @@ const CustomerDashboard = () => {
                         <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
                           <div className="flex items-center justify-between">
                             {warrantyActive ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
                                 <ShieldCheck className="h-3.5 w-3.5" />
                                 Warranty Active
                               </span>
                             ) : (
-                              <span className="text-[11px] font-medium text-slate-400">
+                              <span className="text-xs font-medium text-slate-400">
                                 {req.technician_name ? `Tech: ${req.technician_name}` : 'Closed'}
                               </span>
                             )}
@@ -500,8 +561,7 @@ const CustomerDashboard = () => {
                             )}
                           </div>
 
-                          {req.status === 'Completed' && (
-                            <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2">
                               {req.payment_id && (
                                 <button
                                   type="button"
@@ -511,7 +571,7 @@ const CustomerDashboard = () => {
                                       toast.error('Failed to download receipt.')
                                     );
                                   }}
-                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                                 >
                                   <FileDown className="h-3.5 w-3.5" />
                                   Receipt
@@ -531,13 +591,12 @@ const CustomerDashboard = () => {
                                     },
                                   });
                                 }}
-                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-cyan-300 hover:bg-cyan-50 hover:text-blue-700"
+                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-1.5 text-xs font-bold text-slate-700 transition hover:border-cyan-300 hover:bg-cyan-50 hover:text-blue-700"
                               >
                                 <RotateCcw className="h-3.5 w-3.5" />
                                 Book Again
                               </button>
                             </div>
-                          )}
                         </div>
                       </div>
                     );
@@ -557,7 +616,7 @@ const CustomerDashboard = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+            role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
@@ -574,7 +633,7 @@ const CustomerDashboard = () => {
             </div>
 
             <div className="mt-4">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label className="mb-1 block text-sm font-semibold text-slate-700">
                 Reason (optional)
               </label>
               <input
@@ -582,7 +641,7 @@ const CustomerDashboard = () => {
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 placeholder="e.g., Issue resolved on its own..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
               />
             </div>
 
@@ -590,7 +649,7 @@ const CustomerDashboard = () => {
               <button
                 type="button"
                 onClick={() => setCancelTarget(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
               >
                 Keep Request
               </button>
@@ -598,7 +657,7 @@ const CustomerDashboard = () => {
                 type="button"
                 disabled={cancelling}
                 onClick={handleConfirmCancel}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-60"
               >
                 {cancelling ? 'Cancelling...' : 'Yes, Cancel'}
               </button>

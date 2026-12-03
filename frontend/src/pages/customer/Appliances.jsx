@@ -53,14 +53,24 @@ const normalizeApplianceOption = (rawType = '') => {
   return rawType;
 };
 
-const getApplianceIcon = (type = '') => {
+const getApplianceVisual = (type = '') => {
   const t = type.toLowerCase();
-  if (t.includes('air') || t.includes('fan')) return Wind;
-  if (t.includes('refrigerator') || t.includes('fridge')) return Snowflake;
-  if (t.includes('washing')) return Waves;
-  if (t.includes('tv') || t.includes('television')) return Tv;
-  if (t.includes('microwave') || t.includes('oven') || t.includes('heater')) return Flame;
-  return Wrench;
+  if (t.includes('air') || t.includes('fan')) {
+    return { Icon: Wind, bg: 'bg-cyan-50 text-cyan-600 ring-cyan-100' };
+  }
+  if (t.includes('refrigerator') || t.includes('fridge')) {
+    return { Icon: Snowflake, bg: 'bg-sky-50 text-sky-600 ring-sky-100' };
+  }
+  if (t.includes('washing')) {
+    return { Icon: Waves, bg: 'bg-blue-50 text-blue-600 ring-blue-100' };
+  }
+  if (t.includes('tv') || t.includes('television')) {
+    return { Icon: Tv, bg: 'bg-indigo-50 text-indigo-600 ring-indigo-100' };
+  }
+  if (t.includes('microwave') || t.includes('oven') || t.includes('heater')) {
+    return { Icon: Flame, bg: 'bg-amber-50 text-amber-600 ring-amber-100' };
+  }
+  return { Icon: Wrench, bg: 'bg-blue-50 text-blue-600 ring-blue-100' };
 };
 
 const Appliances = () => {
@@ -194,7 +204,7 @@ const Appliances = () => {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:opacity-95"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:opacity-95"
           >
             <Plus className="h-4 w-4" />
             Add Appliance
@@ -214,13 +224,13 @@ const Appliances = () => {
             <h3 className="mt-3 text-base font-extrabold text-slate-900">
               No saved appliances yet
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-sm text-slate-500">
               Register your home appliances once so you can book repairs in a single click.
             </p>
             <button
               type="button"
               onClick={openAddModal}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-95"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:opacity-95"
             >
               <Plus className="h-4 w-4" />
               Add Your First Appliance
@@ -229,7 +239,7 @@ const Appliances = () => {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {appliances.map((app) => {
-              const Icon = getApplianceIcon(app.appliance_type);
+              const { Icon, bg } = getApplianceVisual(app.appliance_type);
               return (
                 <div
                   key={app.appliance_id}
@@ -237,18 +247,18 @@ const Appliances = () => {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                      <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 ${bg}`}>
                         <Icon className="h-5 w-5" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-extrabold text-slate-950">
+                        <h3 className="text-base font-extrabold text-slate-950">
                           {app.appliance_type}
                         </h3>
-                        <p className="text-xs font-medium text-slate-600">
+                        <p className="text-sm font-medium text-slate-600">
                           {app.brand_model || 'No model specified'}
                         </p>
                         {app.serial_number && (
-                          <p className="mt-0.5 text-[11px] font-medium text-slate-400">
+                          <p className="mt-0.5 text-xs font-medium text-slate-400">
                             SN: {app.serial_number}
                           </p>
                         )}
@@ -262,6 +272,7 @@ const Appliances = () => {
                         onClick={() => openEditModal(app)}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-blue-50 hover:text-blue-600"
                         title="Edit appliance"
+                        aria-label="Edit appliance"
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
@@ -270,6 +281,7 @@ const Appliances = () => {
                         onClick={() => setDeleteTarget(app)}
                         className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                         title="Remove appliance"
+                        aria-label="Remove appliance"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -305,7 +317,7 @@ const Appliances = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+            role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
               <div className="flex items-center gap-2.5">
@@ -316,7 +328,7 @@ const Appliances = () => {
                   <h3 className="text-sm font-extrabold text-slate-950">
                     {editingAppliance ? 'Edit Saved Appliance' : 'Add Saved Appliance'}
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-400">
                     {editingAppliance
                       ? 'Update your appliance details below'
                       : 'Register a unit for 1-click repair booking'}
@@ -335,7 +347,7 @@ const Appliances = () => {
 
             <form onSubmit={handleSaveAppliance} className="mt-4 space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
                   Appliance Type <span className="text-rose-500">*</span>
                 </label>
                 <select
@@ -344,7 +356,7 @@ const Appliances = () => {
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, appliance_type: e.target.value }))
                   }
-                  className={`w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none ${
+                  className={`w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 ${
                     formData.appliance_type === '' ? 'text-slate-400' : 'text-slate-800'
                   }`}
                 >
@@ -360,7 +372,7 @@ const Appliances = () => {
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
                   Brand & Model <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -371,12 +383,12 @@ const Appliances = () => {
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, brand_model: e.target.value }))
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
                   Serial # / Year (Optional)
                 </label>
                 <input
@@ -386,7 +398,7 @@ const Appliances = () => {
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, serial_number: e.target.value }))
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                 />
               </div>
 
@@ -394,14 +406,14 @@ const Appliances = () => {
                 <button
                   type="button"
                   onClick={closeFormModal}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-95 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:opacity-95 disabled:opacity-60"
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {editingAppliance ? 'Update Appliance' : 'Save Appliance'}
@@ -420,7 +432,7 @@ const Appliances = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+            role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
@@ -445,7 +457,7 @@ const Appliances = () => {
                 type="button"
                 disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
               >
                 Cancel
               </button>
@@ -453,7 +465,7 @@ const Appliances = () => {
                 type="button"
                 disabled={deleting}
                 onClick={handleConfirmDelete}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-60"
               >
                 {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {deleting ? 'Removing...' : 'Yes, Remove'}

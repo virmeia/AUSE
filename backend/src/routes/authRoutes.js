@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const {
+  sendVerification,
+  verifyEmail,
   registerUser,
   loginUser,
   getProfile,
@@ -9,6 +11,8 @@ const {
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
 
+router.post('/send-verification', sendVerification);
+router.post('/verify-email', verifyEmail);
 router.post('/register', registerUser);
 router.post('/login', loginUser);
 router.get('/profile', protect, getProfile);

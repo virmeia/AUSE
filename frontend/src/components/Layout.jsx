@@ -36,7 +36,7 @@ import api from '../api/axios';
 import auseLogo from '../assets/ause-logo.png';
 
 const Layout = ({ children }) => {
-  const { user, logout, updateUser } = useAuth();
+  const { user, logout, updateUserProfile } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -239,17 +239,7 @@ const Layout = ({ children }) => {
           }
         : accountForm;
 
-      const { data } = await api.put('/auth/profile', payload);
-      if (typeof updateUser === 'function' && data?.user) {
-        updateUser(data.user);
-      } else {
-        try {
-          const stored = JSON.parse(localStorage.getItem('ause_user') || '{}');
-          localStorage.setItem('ause_user', JSON.stringify({ ...stored, ...data.user }));
-        } catch {
-          // Ignore
-        }
-      }
+      const data = await updateUserProfile(payload);
       toast.success(data?.message || 'Account updated.');
       setAccountModalOpen(false);
     } catch (err) {
@@ -352,11 +342,11 @@ const Layout = ({ children }) => {
         {notifOpen && (
           <div className="absolute right-0 mt-2.5 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-              <span className="text-xs font-extrabold text-slate-950">Notifications</span>
+              <span className="text-sm font-extrabold text-slate-950">Notifications</span>
               {unreadCount > 0 && (
                 <button
                   onClick={handleMarkAllRead}
-                  className="text-[11px] font-bold text-blue-600 hover:underline"
+                  className="text-xs font-bold text-blue-600 hover:underline"
                 >
                   Mark all read
                 </button>
@@ -373,7 +363,7 @@ const Layout = ({ children }) => {
                     type="button"
                     key={n.notification_id || n.id}
                     onClick={() => handleNotificationClick(n)}
-                    className={`block w-full px-4 py-3 text-left text-xs transition hover:bg-slate-50 ${
+                    className={`block w-full px-4 py-3 text-left text-sm transition hover:bg-slate-50 ${
                       !n.is_read ? 'bg-blue-50/50' : 'bg-white'
                     }`}
                   >
@@ -384,7 +374,7 @@ const Layout = ({ children }) => {
                       )}
                     </div>
                     <p className="mt-0.5 font-medium text-slate-700">{n.message}</p>
-                    <p className="mt-1 text-[10px] text-slate-400">
+                    <p className="mt-1 text-xs text-slate-400">
                       {n.created_at ? new Date(n.created_at).toLocaleString() : 'Just now'}
                     </p>
                   </button>
@@ -408,10 +398,10 @@ const Layout = ({ children }) => {
             {initials}
           </div>
           <div className="hidden text-left sm:block">
-            <p className="text-xs font-extrabold leading-tight text-slate-950">
+            <p className="text-sm font-extrabold leading-tight text-slate-950">
               {user?.full_name || 'User'}
             </p>
-            <p className="text-[11px] font-medium capitalize text-slate-500">{role}</p>
+            <p className="text-xs font-medium capitalize text-slate-500">{role}</p>
           </div>
           <div className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
             <ChevronDown
@@ -428,7 +418,7 @@ const Layout = ({ children }) => {
               <Link
                 to="/customer/profile?tab=profile"
                 onClick={() => setProfileOpen(false)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 <UserCog className="h-4 w-4 text-cyan-500" />
                 <span>Manage Profile</span>
@@ -437,7 +427,7 @@ const Layout = ({ children }) => {
               <button
                 type="button"
                 onClick={openManageAccount}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 <UserCog className="h-4 w-4 text-cyan-500" />
                 <span>Manage Account</span>
@@ -447,7 +437,7 @@ const Layout = ({ children }) => {
             <button
               type="button"
               onClick={openChangePassword}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               <KeyRound className="h-4 w-4 text-blue-600" />
               <span>Change Password</span>
@@ -456,7 +446,7 @@ const Layout = ({ children }) => {
             <button
               type="button"
               onClick={handleLogout}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-700 transition hover:bg-rose-50 hover:text-rose-600"
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-rose-50 hover:text-rose-600"
             >
               <LogOut className="h-4 w-4 text-rose-500" />
               <span>Log out</span>
@@ -479,10 +469,7 @@ const Layout = ({ children }) => {
         <header className="no-print sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
           <div className="flex w-full items-center justify-between px-4 py-3 sm:px-8 lg:px-10">
             <div className="flex items-center gap-8">
-              <Link
-                to={isCustomer ? '/customer/dashboard' : '/technician/dashboard'}
-                className="flex items-center gap-2.5"
-              >
+              <Link to="/" className="flex items-center gap-2.5" title="AUSE Home">
                 <img src={auseLogo} alt="AUSE Logo" className="h-8 w-8 object-contain" />
                 <div className="flex items-center gap-2">
                   <span className="text-xl font-black tracking-tight text-slate-950">AUSE</span>
@@ -501,7 +488,7 @@ const Layout = ({ children }) => {
                     <Link
                       key={item.path}
                       to={item.path}
-                      className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-xs font-bold transition-all ${
+                      className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-bold transition-all ${
                         active
                           ? 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-sm shadow-blue-600/25'
                           : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-950'
@@ -538,7 +525,7 @@ const Layout = ({ children }) => {
                 <Link
                   key={item.path}
                   to={item.path}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold transition ${
                     active ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
@@ -567,7 +554,7 @@ const Layout = ({ children }) => {
      ADMIN: SIDEBAR WORKSPACE
      ══════════════════════════════════════════════════════════════ */
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-800">
+    <div className="flex min-h-screen overflow-x-clip bg-slate-50 text-slate-800">
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -608,7 +595,7 @@ const Layout = ({ children }) => {
 
         <div className="mb-5 h-px bg-linear-to-r from-transparent via-slate-200 to-transparent" />
 
-        <nav className="flex-1 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 space-y-1.5 overflow-y-auto px-0.5 py-1">
           {adminNavItems.map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.path;
@@ -625,8 +612,8 @@ const Layout = ({ children }) => {
                     : 'gap-3 px-3'
                 } ${
                   active
-                    ? 'bg-white text-slate-950 shadow-sm shadow-blue-950/5 ring-1 ring-blue-100'
-                    : 'text-slate-500 hover:bg-white/80 hover:text-slate-900'
+                    ? 'border border-blue-200/80 bg-white text-slate-950 shadow-xs'
+                    : 'border border-transparent text-slate-500 hover:bg-white/80 hover:text-slate-900'
                 }`}
               >
                 <div
@@ -658,7 +645,7 @@ const Layout = ({ children }) => {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/60 bg-white/85 px-4 py-3.5 backdrop-blur-md sm:px-8">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
               className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-2xs lg:hidden"
@@ -681,7 +668,7 @@ const Layout = ({ children }) => {
             <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50 px-3 py-1">
               <span className="h-2 w-2 rounded-full bg-cyan-500" />
               <span className="text-xs font-bold tracking-wide text-slate-600">
-                Admin Workspace
+                Admin<span className="hidden sm:inline"> Workspace</span>
               </span>
             </div>
           </div>
@@ -689,7 +676,7 @@ const Layout = ({ children }) => {
           {renderRightControls()}
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-8">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-8">{children}</main>
       </div>
 
       {renderModals()}
@@ -701,7 +688,7 @@ const Layout = ({ children }) => {
       <>
         {accountModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600">
@@ -726,20 +713,20 @@ const Layout = ({ children }) => {
 
               <form onSubmit={handleSaveAccount} className="mt-4 space-y-4">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Email Address (Read-only)
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Email Address
                   </label>
                   <input
                     type="email"
                     disabled
                     value={user?.email || ''}
-                    className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-500"
+                    className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-sm font-semibold text-slate-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Full Name {isTechnician ? '(Admin-Managed)' : '*'}
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Full Name {isTechnician ? '(Admin-Managed)' : ''}
                   </label>
                   <input
                     type="text"
@@ -749,30 +736,30 @@ const Layout = ({ children }) => {
                     onChange={(e) =>
                       setAccountForm({ ...accountForm, full_name: e.target.value })
                     }
-                    className={`mt-1 w-full rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                    className={`mt-1 w-full rounded-xl border px-3.5 py-2.5 text-sm font-semibold ${
                       isTechnician
                         ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500'
-                        : 'border-slate-200 bg-slate-50 text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none'
+                        : 'border-slate-200 bg-slate-50 text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15'
                     }`}
                   />
                 </div>
 
                 {isTechnician && (
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <label className="block text-sm font-semibold text-slate-700">
                       Assigned Specialty (Admin-Managed)
                     </label>
                     <input
                       type="text"
                       disabled
                       value={user?.specialty || 'General Appliances'}
-                      className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-500"
+                      className="mt-1 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-sm font-semibold text-slate-500"
                     />
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <label className="block text-sm font-semibold text-slate-700">
                     Contact Number
                   </label>
                   <input
@@ -782,13 +769,13 @@ const Layout = ({ children }) => {
                     onChange={(e) =>
                       setAccountForm({ ...accountForm, phone_number: e.target.value })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                   />
                 </div>
 
                 {!isTechnician && (
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <label className="block text-sm font-semibold text-slate-700">
                       Default Address
                     </label>
                     <textarea
@@ -797,7 +784,7 @@ const Layout = ({ children }) => {
                       onChange={(e) =>
                         setAccountForm({ ...accountForm, default_address: e.target.value })
                       }
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                     />
                   </div>
                 )}
@@ -806,14 +793,14 @@ const Layout = ({ children }) => {
                   <button
                     type="button"
                     onClick={() => setAccountModalOpen(false)}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={savingAccount}
-                    className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:opacity-60"
+                    className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:opacity-60"
                   >
                     {savingAccount ? 'Saving...' : 'Save Changes'}
                   </button>
@@ -825,7 +812,7 @@ const Layout = ({ children }) => {
 
         {passwordModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
@@ -848,7 +835,7 @@ const Layout = ({ children }) => {
 
               <form onSubmit={handleSavePassword} className="mt-4 space-y-3.5">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <label className="block text-sm font-semibold text-slate-700">
                     Current Password *
                   </label>
                   <div className="relative mt-1">
@@ -859,7 +846,7 @@ const Layout = ({ children }) => {
                       onChange={(e) =>
                         setPwdForm({ ...pwdForm, current_password: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                     />
                     <button
                       type="button"
@@ -872,7 +859,7 @@ const Layout = ({ children }) => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <label className="block text-sm font-semibold text-slate-700">
                     New Password *
                   </label>
                   <div className="relative mt-1">
@@ -883,7 +870,7 @@ const Layout = ({ children }) => {
                       onChange={(e) =>
                         setPwdForm({ ...pwdForm, new_password: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                     />
                     <button
                       type="button"
@@ -896,7 +883,7 @@ const Layout = ({ children }) => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <label className="block text-sm font-semibold text-slate-700">
                     Confirm New Password *
                   </label>
                   <div className="relative mt-1">
@@ -907,7 +894,7 @@ const Layout = ({ children }) => {
                       onChange={(e) =>
                         setPwdForm({ ...pwdForm, confirm_password: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-10 pl-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                     />
                     <button
                       type="button"
@@ -920,10 +907,10 @@ const Layout = ({ children }) => {
                 </div>
 
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                  <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  <p className="mb-2 text-sm font-semibold text-slate-600">
                     Security Requirements
                   </p>
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div className="grid grid-cols-2 gap-1.5 text-xs">
                     {[
                       { ok: pwdChecks.length, label: '8+ characters' },
                       { ok: pwdChecks.upper, label: '1 uppercase (A-Z)' },
@@ -950,14 +937,14 @@ const Layout = ({ children }) => {
                   <button
                     type="button"
                     onClick={() => setPasswordModalOpen(false)}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={savingPwd || !allPwdValid}
-                    className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {savingPwd ? 'Updating...' : 'Update Password'}
                   </button>

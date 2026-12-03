@@ -22,6 +22,53 @@ const getTransporter = () => {
   return transporter;
 };
 
+const wrapBrandedEmail = ({ title, subtitle, bodyHtml }) => `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 4px 20px rgba(15,23,42,0.05);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#2563eb 0%,#06b6d4 100%);padding:30px 32px 26px;color:#ffffff;">
+              <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#cffafe;">
+                AUSE • Appliance Utility Service &amp; Engagement
+              </p>
+              <h1 style="margin:0;font-size:22px;font-weight:800;line-height:1.25;color:#ffffff;">
+                ${title}
+              </h1>
+              ${
+                subtitle
+                  ? `<p style="margin:8px 0 0;font-size:13px;line-height:1.5;color:#e0f2fe;">${subtitle}</p>`
+                  : ''
+              }
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px;font-size:14px;line-height:1.65;color:#334155;">
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 32px;background-color:#f8fafc;border-top:1px solid #f1f5f9;font-size:11px;line-height:1.5;color:#64748b;text-align:center;">
+              <strong style="color:#0f172a;">AUSE Home Appliance Services Corp.</strong><br />
+              Grace Park, Caloocan City, Metro Manila • support@ause-repair.ph
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+`;
+
 /**
  * Send a transactional email to a customer or admin.
  * Fails gracefully if SMTP is not configured in .env.
@@ -49,6 +96,39 @@ const sendEmail = async ({ to, subject, text, html }) => {
   }
 };
 
+const sendVerificationCodeEmail = async ({ to, fullName, code }) => {
+  const html = wrapBrandedEmail({
+    title: 'Verify Your Email Address',
+    subtitle: 'Confirm your email to complete your AUSE customer registration.',
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hi <strong style="color:#0f172a;">${fullName || 'there'}</strong>,</p>
+      <p style="margin:0 0 20px;">
+        Enter the 6-digit verification code below on the registration page to confirm that this email address belongs to you:
+      </p>
+      <div style="margin:0 0 22px;padding:18px;border-radius:16px;background:linear-gradient(135deg,#eff6ff 0%,#ecfeff 100%);border:1px solid #bae6fd;text-align:center;">
+        <span style="display:inline-block;font-size:32px;font-weight:900;letter-spacing:0.28em;color:#1d4ed8;font-family:monospace;">
+          ${code}
+        </span>
+      </div>
+      <p style="margin:0;font-size:12px;color:#64748b;">
+        This code expires in <strong>10 minutes</strong>. If you did not request an AUSE account, you can safely ignore this message.
+      </p>
+    `,
+  });
+
+  const sent = await sendEmail({
+    to,
+    subject: `${code} is your AUSE verification code`,
+    text: `Hi ${fullName || 'there'}, your AUSE email verification code is ${code}. It expires in 10 minutes.`,
+    html,
+  });
+
+  if (!sent) {
+    console.log(`🔑 [DEV OTP] Verification code for ${to}: ${code}`);
+  }
+  return sent;
+};
+
 const sendUserEmail = async (pool, userId, subject, message) => {
   try {
     const [[user]] = await pool.query(
@@ -60,11 +140,14 @@ const sendUserEmail = async (pool, userId, subject, message) => {
       to: user.email,
       subject,
       text: `Hi ${user.full_name || 'Customer'},\n\n${message}\n\n— AUSE Appliance Care`,
-      html: `<div style="font-family:sans-serif;color:#0f172a;line-height:1.6">
-        <p>Hi <strong>${user.full_name || 'Customer'}</strong>,</p>
-        <p>${message}</p>
-        <p style="margin-top:20px;color:#64748b;font-size:12px;">AUSE Appliance Care • Metro Manila Home Service</p>
-      </div>`,
+      html: wrapBrandedEmail({
+        title: subject,
+        subtitle: 'Service & Account Update',
+        bodyHtml: `
+          <p style="margin:0 0 14px;">Hi <strong style="color:#0f172a;">${user.full_name || 'Customer'}</strong>,</p>
+          <p style="margin:0;">${message}</p>
+        `,
+      }),
     });
   } catch (err) {
     console.error('📧 sendUserEmail error:', err.message);
@@ -117,14 +200,11 @@ const sendReceiptEmail = async (receiptData, items = []) => {
           <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">${formatPHP(totalBill)}</td>
         </tr>`;
 
-  const html = `
-  <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;color:#0f172a;">
-    <div style="background:linear-gradient(135deg,#1d4ed8,#0284c7);padding:24px 28px;color:#ffffff;">
-      <div style="font-size:18px;font-weight:800;letter-spacing:0.5px;">AUSE APPLIANCE CARE</div>
-      <div style="font-size:12px;color:#bae6fd;margin-top:2px;">Official Service Receipt • ${orNumber}</div>
-    </div>
-    <div style="padding:24px 28px;">
-      <p style="margin:0 0 12px;">Hi <strong>${receiptData.customer_name || 'Valued Customer'}</strong>,</p>
+  const html = wrapBrandedEmail({
+    title: 'Official Service Receipt',
+    subtitle: `${orNumber} • Ticket #${receiptData.request_id}`,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Hi <strong style="color:#0f172a;">${receiptData.customer_name || 'Valued Customer'}</strong>,</p>
       <p style="margin:0 0 18px;font-size:13px;color:#475569;">
         Thank you for your payment. Below is your official electronic receipt for Ticket <strong>#${receiptData.request_id}</strong> (${receiptData.appliance_type}).
       </p>
@@ -161,8 +241,8 @@ const sendReceiptEmail = async (receiptData, items = []) => {
       <p style="margin-top:18px;font-size:11.5px;color:#64748b;line-height:1.5;">
         <strong>30-Day Service Warranty:</strong> Covers labor and replaced parts for the same diagnosed issue upon completion.
       </p>
-    </div>
-  </div>`;
+    `,
+  });
 
   return sendEmail({
     to: receiptData.customer_email,
@@ -172,4 +252,10 @@ const sendReceiptEmail = async (receiptData, items = []) => {
   });
 };
 
-module.exports = { sendEmail, sendUserEmail, sendUserEmailAsync, sendReceiptEmail };
+module.exports = {
+  sendEmail,
+  sendVerificationCodeEmail,
+  sendUserEmail,
+  sendUserEmailAsync,
+  sendReceiptEmail,
+};

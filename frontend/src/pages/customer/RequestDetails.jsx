@@ -201,7 +201,7 @@ const RequestDetails = () => {
         <div>
           <Link
             to="/customer/dashboard"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-blue-600"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to My Repairs
@@ -300,7 +300,7 @@ const RequestDetails = () => {
                   type="button"
                   disabled={responding}
                   onClick={() => setQuoteModalDecision('Quote Approved')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   Approve Quote
@@ -387,7 +387,7 @@ const RequestDetails = () => {
                       </span>
                       <div className="mt-2 overflow-x-auto rounded-xl border border-slate-200">
                         <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
                             <tr>
                               <th className="px-3 py-2.5">Type</th>
                               <th className="px-3 py-2.5">Description</th>
@@ -401,7 +401,7 @@ const RequestDetails = () => {
                               <tr key={item.item_id}>
                                 <td className="px-3 py-2.5">
                                   <span
-                                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    className={`inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${
                                       item.item_type === 'Diagnostic Fee'
                                         ? 'bg-amber-50 text-amber-700'
                                         : item.item_type === 'Labor'
@@ -443,7 +443,7 @@ const RequestDetails = () => {
                           : 'Estimated Repair Cost'}
                       </span>
                       {diagFee > 0 && request.status !== 'Quote Rejected' && (
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-xs text-slate-500">
                           Includes ₱{diagFee.toLocaleString()} diagnostic/check-up fee
                         </p>
                       )}
@@ -503,7 +503,7 @@ const RequestDetails = () => {
                           <>
                             <p className="font-bold">✓ Warranty Active</p>
                             {expiresAt && (
-                              <p className="mt-0.5 text-[11px]">
+                              <p className="mt-0.5 text-xs">
                                 Covered until {formatDate(request.warranty_expires_at)} for the
                                 same repaired issue.
                               </p>
@@ -518,7 +518,7 @@ const RequestDetails = () => {
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                           {request.after_photo && (
                             <div>
-                              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
                                 After-Repair Photo
                               </p>
                               <img
@@ -531,7 +531,7 @@ const RequestDetails = () => {
 
                           {request.customer_signature && (
                             <div>
-                              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
                                 Customer Sign-Off
                               </p>
                               <img
@@ -651,7 +651,7 @@ const RequestDetails = () => {
                         toast.error('Failed to download PDF receipt.')
                       )
                     }
-                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-blue-700"
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"
                   >
                     <FileDown className="h-3.5 w-3.5" />
                     Download Official Receipt (PDF)
@@ -695,7 +695,7 @@ const RequestDetails = () => {
                         &ldquo;{request.review.comment}&rdquo;
                       </p>
                     )}
-                    <p className="text-[11px] font-semibold text-emerald-600">
+                    <p className="text-xs font-semibold text-emerald-600">
                       ✓ Verified review published
                     </p>
                   </div>
@@ -723,12 +723,12 @@ const RequestDetails = () => {
                       value={reviewComment}
                       onChange={(e) => setReviewComment(e.target.value)}
                       placeholder="How was the technician and repair quality?"
-                      className="w-full resize-none rounded-xl border border-slate-200 p-2.5 text-xs focus:border-blue-600 focus:outline-none"
+                      className="w-full resize-none rounded-xl border border-slate-200 p-2.5 text-xs focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                     />
                     <button
                       type="submit"
                       disabled={submittingReview}
-                      className="w-full rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-60"
+                      className="w-full rounded-xl bg-blue-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-60"
                     >
                       {submittingReview ? 'Submitting...' : 'Submit Verified Review'}
                     </button>
@@ -794,7 +794,7 @@ const RequestDetails = () => {
               <button
                 type="button"
                 onClick={() => setQuoteModalDecision(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
               >
                 Cancel
               </button>
@@ -802,7 +802,7 @@ const RequestDetails = () => {
                 type="button"
                 disabled={responding}
                 onClick={handleConfirmQuoteDecision}
-                className={`rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-60 ${
+                className={`rounded-xl px-4 py-2 text-sm font-bold text-white shadow-sm disabled:opacity-60 ${
                   quoteModalDecision === 'Quote Approved'
                     ? 'bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-rose-600 hover:bg-rose-700'
@@ -848,7 +848,7 @@ const RequestDetails = () => {
               <button
                 type="button"
                 onClick={() => setCancelModalOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
               >
                 Keep Request
               </button>
@@ -856,7 +856,7 @@ const RequestDetails = () => {
                 type="button"
                 disabled={responding}
                 onClick={handleConfirmCancel}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60"
+                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60"
               >
                 {responding ? 'Cancelling...' : 'Yes, Cancel Request'}
               </button>
@@ -898,7 +898,7 @@ const RequestDetails = () => {
                 value={warrantyReason}
                 onChange={(e) => setWarrantyReason(e.target.value)}
                 placeholder="Describe what happened after the repair..."
-                className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
               />
             </div>
 
@@ -906,14 +906,14 @@ const RequestDetails = () => {
               <button
                 type="button"
                 onClick={() => setWarrantyModalOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={claimingWarranty}
-                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
+                className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
               >
                 {claimingWarranty ? 'Submitting...' : 'Submit Warranty Claim'}
               </button>

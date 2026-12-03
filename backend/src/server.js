@@ -4,9 +4,8 @@ const cors = require('cors');
 const path = require('path');
 require('dotenv').config();
 
-// Initialize DB connection & Phase 2 schema helper
+// Initialize DB connection & schema verification
 require('./config/db');
-const { initPhase2Schema } = require('./config/initDb');
 
 // Import Routes
 const authRoutes = require('./routes/authRoutes');
@@ -30,7 +29,7 @@ app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // Health check route
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'OK', message: 'AUSE (AYOS) API is running' });
+  res.json({ status: 'OK', message: 'AUSE API is running' });
 });
 
 // Mount API Routes
@@ -50,9 +49,6 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-(async () => {
-  await initPhase2Schema();
-  app.listen(PORT, () => {
-    console.log(`🚀 Server running on http://localhost:${PORT}`);
-  });
-})();
+app.listen(PORT, () => {
+  console.log(`🚀 Server running on http://localhost:${PORT}`);
+});

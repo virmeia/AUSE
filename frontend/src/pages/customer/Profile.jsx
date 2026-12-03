@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { User, Phone, MapPin, Mail, Save, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -42,6 +43,14 @@ const Profile = () => {
     }
   };
 
+  const initials =
+    (user?.full_name || '')
+      .split(' ')
+      .map((n) => n[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'U';
+
   return (
     <Layout>
       <div className="mx-auto max-w-3xl space-y-6">
@@ -54,13 +63,23 @@ const Profile = () => {
           </p>
         </div>
 
+        <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-blue-600 to-cyan-500 text-lg font-extrabold text-white">
+            {initials}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-base font-extrabold text-slate-950">{user?.full_name}</p>
+            <p className="truncate text-sm text-slate-500">{user?.email}</p>
+          </div>
+        </div>
+
         <form
           onSubmit={handleSubmit}
           className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs sm:p-8"
         >
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
                 Full Name
               </label>
               <div className="relative">
@@ -71,13 +90,13 @@ const Profile = () => {
                   required
                   value={formData.full_name}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
                 Contact Number
               </label>
               <div className="relative">
@@ -89,14 +108,14 @@ const Profile = () => {
                   value={formData.phone_number}
                   onChange={handleChange}
                   placeholder="0917 123 4567"
-                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                 />
               </div>
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+            <label className="mb-1.5 block text-sm font-semibold text-slate-700">
               Email Address (Account ID)
             </label>
             <div className="relative">
@@ -111,7 +130,7 @@ const Profile = () => {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+            <label className="mb-1.5 block text-sm font-semibold text-slate-700">
               Default Home-Service Address
             </label>
             <div className="relative">
@@ -123,10 +142,10 @@ const Profile = () => {
                 value={formData.default_address}
                 onChange={handleChange}
                 placeholder="House/Unit No., Street, Barangay, City"
-                className="w-full resize-none rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="w-full resize-none rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
               />
             </div>
-            <p className="mt-1.5 text-xs text-slate-400">
+            <p className="mt-1.5 text-sm text-slate-500">
               Pre-fills automatically whenever you book a new repair request.
             </p>
           </div>
@@ -151,6 +170,14 @@ const Profile = () => {
             </button>
           </div>
         </form>
+
+        <p className="text-center text-sm text-slate-500">
+          Your details are used only for service dispatch and billing. Read our{' '}
+          <Link to="/privacy" className="font-semibold text-blue-600 hover:underline">
+            Data Privacy Notice
+          </Link>
+          .
+        </p>
       </div>
     </Layout>
   );
