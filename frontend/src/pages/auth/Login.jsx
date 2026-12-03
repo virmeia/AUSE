@@ -142,7 +142,7 @@ const Login = () => {
               to="/register"
               className="font-bold text-blue-600 transition hover:text-blue-700 hover:underline"
             >
-              Create an account
+              Sign up
             </Link>
           </p>
         </div>

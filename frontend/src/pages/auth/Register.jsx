@@ -482,7 +482,7 @@ const Register = () => {
                 disabled={loading || !emailVerified || !allPwdValid}
                 className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-5 py-3 text-sm font-bold text-white shadow-md shadow-blue-600/20 transition hover:from-blue-800 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {loading ? 'Creating account...' : 'Create Account & Book'}
+                {loading ? 'Creating account...' : 'Create Account'}
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (

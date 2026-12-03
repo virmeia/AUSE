@@ -20,14 +20,14 @@ import {
   ArrowUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import PublicNavbar from '../../components/PublicNavbar';
 import auseLogo from '../../assets/ause-logo.png';
 import landingPageBg from '../../assets/landingpage-bg.png';
 import repairman from '../../assets/repairman.png';
 import api from '../../api/axios';
 
-/* ── Page-level CSS (smooth anchor scroll + reviews marquee) ───── */
+/* ── Page-level CSS (reviews marquee) ──────────────────────────── */
 const PAGE_CSS = `
-  html { scroll-behavior: smooth; }
   @keyframes ause-marquee {
     from { transform: translateX(0); }
     to   { transform: translateX(-50%); }
@@ -36,7 +36,6 @@ const PAGE_CSS = `
   .ause-marquee:hover .ause-marquee-track,
   .ause-marquee:focus-within .ause-marquee-track { animation-play-state: paused; }
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
     .ause-marquee-track { animation: none; }
     .ause-marquee { overflow-x: auto; }
   }
@@ -273,10 +272,6 @@ const LandingPage = () => {
     ? Array.from({ length: Math.ceil(8 / publicTestimonials.length) }, () => publicTestimonials).flat()
     : [];
 
-  const navLink = scrolled
-    ? 'text-slate-600 hover:text-blue-600'
-    : 'text-white/80 hover:text-white';
-
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 selection:bg-cyan-100 selection:text-blue-950">
       <style>{PAGE_CSS}</style>
@@ -302,83 +297,11 @@ const LandingPage = () => {
         <ArrowUp className="h-5 w-5" />
       </button>
 
-      {/* ── Navbar: transparent on hero, solid on scroll ───────── */}
-      <header
-        className={`fixed inset-x-0 top-0 z-30 border-b transition-all duration-300 ${
-          scrolled
-            ? 'border-slate-200/70 bg-white/90 shadow-sm backdrop-blur-md'
-            : 'border-transparent bg-transparent'
-        }`}
-      >
-        <div className="mx-auto grid max-w-6xl grid-cols-2 items-center px-4 py-3.5 sm:px-6 md:grid-cols-3">
-          {/* Left: Brand Logo */}
-          <div className="justify-self-start">
-            <Link to="/" className="flex items-center gap-2.5">
-              <img
-                src={auseLogo}
-                alt="AUSE Logo"
-                className={`h-9 w-auto object-contain transition ${
-                  scrolled ? '' : 'brightness-0 invert'
-                }`}
-              />
-              <span
-                className={`text-xl font-black tracking-tight transition-colors ${
-                  scrolled ? 'text-slate-950' : 'text-white'
-                }`}
-              >
-                AUSE
-              </span>
-            </Link>
-          </div>
-
-          {/* Center: Navigation Links */}
-          <nav className="hidden items-center justify-center gap-8 md:flex">
-            <a href="#services" className={`text-sm font-semibold transition ${navLink}`}>
-              Services
-            </a>
-            <a href="#process" className={`text-sm font-semibold transition ${navLink}`}>
-              Process
-            </a>
-            <a href="#contact" className={`text-sm font-semibold transition ${navLink}`}>
-              Contact
-            </a>
-            {!user && (
-              <Link
-                to="/login"
-                className={`text-sm font-bold transition ${
-                  scrolled ? 'text-slate-900 hover:text-blue-600' : 'text-white hover:text-cyan-300'
-                }`}
-              >
-                Sign In
-              </Link>
-            )}
-          </nav>
-
-          {/* Right: Primary Action */}
-          <div className="flex items-center justify-end gap-2">
-            {!user && (
-              <Link
-                to="/login"
-                className={`rounded-xl px-3 py-2 text-sm font-bold transition md:hidden ${
-                  scrolled ? 'text-slate-700 hover:bg-slate-100' : 'text-white hover:bg-white/10'
-                }`}
-              >
-                Sign In
-              </Link>
-            )}
-            <Link
-              to={user ? dashboardPath : '/register'}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r from-blue-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:from-blue-700 hover:to-cyan-600"
-            >
-              {user ? 'Dashboard' : 'Book Now!'}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-      </header>
+      {/* ── Unified Navbar (transparent on hero, solid on scroll) ─ */}
+      <PublicNavbar transparent={!scrolled} />
 
       {/* ── Hero (sits under the transparent header) ───────────── */}
-      <section className="relative flex min-h-screen items-center overflow-hidden pb-20 pt-28">
+      <section className="relative -mt-16 flex min-h-[calc(100svh+4rem)] items-center overflow-hidden pb-20 pt-28">
         <img
           src={landingPageBg}
           alt=""
@@ -397,12 +320,15 @@ const LandingPage = () => {
             Appliance Utility Service & Engagement
           </div>
 
-          <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-6xl sm:leading-[1.12]">
-            Sirang home appliance? <span className="text-cyan-300">Ipa-AUSE mo na!</span>
+          <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl">
+            Sirang home appliance?
+            <span className="mt-1 block whitespace-nowrap text-cyan-400">
+              Ipa-AUSE mo na!
+            </span>
           </h1>
 
           <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-blue-100 sm:text-lg">
-            Book a home repair online, approve your transparent quote upfront, and track your technician’s visit—all in one place.
+            Book an appliance repair online, approve your transparent quote upfront, and track your technician’s visit—all in one place.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
