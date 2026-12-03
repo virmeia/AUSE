@@ -23,6 +23,29 @@ const getPublicReviews = async (req, res) => {
   }
 };
 
+// @desc    Admin fetches all submitted customer service reviews
+// @route   GET /api/admin/reviews
+// @access  Private (Admin)
+const getAllReviews = async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT rv.review_id, rv.request_id, rv.rating, rv.comment, rv.created_at,
+              u.full_name AS customer_name, u.email AS customer_email,
+              r.appliance_type, r.brand_model,
+              t.full_name AS technician_name
+       FROM reviews rv
+       JOIN users u ON rv.customer_id = u.user_id
+       JOIN repair_requests r ON rv.request_id = r.request_id
+       LEFT JOIN users t ON r.technician_id = t.user_id
+       ORDER BY rv.created_at DESC`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Get all reviews error:', err);
+    res.status(500).json({ message: 'Failed to load service reviews.' });
+  }
+};
+
 // @desc    Customer submits a 1-5 star review on a Completed ticket
 // @route   POST /api/reviews
 // @access  Private (Customer)
@@ -65,4 +88,4 @@ const submitReview = async (req, res) => {
   }
 };
 
-module.exports = { getPublicReviews, submitReview };
+module.exports = { getPublicReviews, getAllReviews, submitReview };

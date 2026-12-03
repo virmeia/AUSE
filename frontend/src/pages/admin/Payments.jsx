@@ -9,6 +9,7 @@ import {
   FileDown,
   Receipt,
   ListOrdered,
+  AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -25,6 +26,46 @@ const PAYMENT_BADGE = {
 const formatPHP = (val) =>
   `₱${Number(val || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
 
+const GUARD_TONES = {
+  warn: { box: 'bg-amber-100 text-amber-600', btn: 'bg-amber-600 hover:bg-amber-700' },
+  info: { box: 'bg-blue-100 text-blue-600', btn: 'bg-blue-600 hover:bg-blue-700' },
+};
+
+// What the admin is told before recording a payment, based on the ticket's repair status.
+const getPaymentGuard = (status, pay) => {
+  if (!status || status === 'Completed') return null;
+  const id = pay.request_id;
+  const summary = [
+    ['Ticket status', status],
+    ['Balance due', formatPHP(pay.balance)],
+  ];
+  if (status === 'In Progress') {
+    return {
+      tone: 'info',
+      title: 'Repair is still in progress',
+      body: `The technician is still working on Ticket #${id} and may revise the quote or collect payment on-site. Record this payment only if you have already received it from the customer.`,
+      summary,
+      confirmLabel: 'Record payment',
+    };
+  }
+  if (status === 'Cancelled') {
+    return {
+      tone: 'warn',
+      title: 'This ticket was cancelled',
+      body: `Ticket #${id} is Cancelled. Only record a payment here for a fee or a refund adjustment. Make sure that is what you intend.`,
+      summary,
+      confirmLabel: 'Record payment anyway',
+    };
+  }
+  return {
+    tone: 'warn',
+    title: "This visit hasn't started yet",
+    body: `Ticket #${id} is still ${status}. Payment is normally collected once the repair is completed, and the quote can still change before then. Only record a payment now if the customer is paying in advance.`,
+    summary,
+    confirmLabel: 'Record advance payment',
+  };
+};
+
 const Payments = () => {
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -32,8 +73,19 @@ const Payments = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [editingPayment, setEditingPayment] = useState(null);
+  const [statusById, setStatusById] = useState({});
+  const [guard, setGuard] = useState(null);
 
   const fetchPayments = async () => {
+    // Ticket statuses, so we can warn before settling a ticket that isn't finished yet
+    api
+      .get('/requests')
+      .then(({ data }) => {
+        const list = Array.isArray(data) ? data : data?.requests || [];
+        setStatusById(Object.fromEntries(list.map((r) => [r.request_id, r.status])));
+      })
+      .catch(() => {});
+
     try {
       const { data } = await api.get('/admin/payments');
       setPayments(Array.isArray(data) ? data : data?.payments || []);
@@ -47,6 +99,27 @@ const Payments = () => {
   useEffect(() => {
     fetchPayments();
   }, []);
+
+  useEffect(() => {
+    if (!guard) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setGuard(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [guard]);
+
+  const requestSettle = (pay) => {
+    const record = { ...pay, payment_notes: pay.notes };
+    if (getPaymentGuard(statusById[pay.request_id], pay)) setGuard(record);
+    else setEditingPayment(record);
+  };
+
+  const confirmGuard = () => {
+    const record = guard;
+    setGuard(null);
+    setEditingPayment(record);
+  };
 
   const totalCollected = payments.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
   const totalBalance = payments.reduce((sum, p) => sum + Number(p.balance || 0), 0);
@@ -125,13 +198,13 @@ const Payments = () => {
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
               <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-xs font-semibold text-slate-500">
                     Total Collected Revenue
                   </p>
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
                     {loading ? '—' : formatPHP(totalCollected)}
                   </p>
-                  <p className="mt-1 text-[11px] font-semibold text-emerald-600">
+                  <p className="mt-1 text-xs font-semibold text-emerald-600">
                     Verified settled transactions
                   </p>
                 </div>
@@ -142,13 +215,13 @@ const Payments = () => {
 
               <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-xs font-semibold text-slate-500">
                     Outstanding Balances
                   </p>
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
                     {loading ? '—' : formatPHP(totalBalance)}
                   </p>
-                  <p className="mt-1 text-[11px] font-semibold text-amber-600">
+                  <p className="mt-1 text-xs font-semibold text-amber-600">
                     Remaining receivables
                   </p>
                 </div>
@@ -159,13 +232,13 @@ const Payments = () => {
 
               <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-xs font-semibold text-slate-500">
                     Recorded Transactions
                   </p>
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
                     {loading ? '—' : payments.length}
                   </p>
-                  <p className="mt-1 text-[11px] font-semibold text-blue-600">
+                  <p className="mt-1 text-xs font-semibold text-blue-600">
                     All logged billing entries
                   </p>
                 </div>
@@ -185,7 +258,8 @@ const Payments = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search by ticket #, customer name, appliance, or method..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-3.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                    aria-label="Search payments"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-3.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
                   />
                 </div>
 
@@ -210,18 +284,20 @@ const Payments = () => {
                 </div>
               ) : filteredPayments.length === 0 ? (
                 <div className="p-10 text-center text-xs text-slate-500">
-                  No payment records found. Record a payment from a ticket in Service Request Queue.
+                  {payments.length > 0
+                    ? 'No payments match your search or filter.'
+                    : 'No payment records found. Record a payment from a ticket in Service Request Queue.'}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left">
                     <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/70 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-bold text-slate-500">
                         <th className="px-4 py-3.5">Ticket & Date</th>
                         <th className="px-4 py-3.5">Customer & Appliance</th>
-                        <th className="px-4 py-3.5">Total Bill</th>
-                        <th className="px-4 py-3.5">Amount Paid</th>
-                        <th className="px-4 py-3.5">Balance</th>
+                        <th className="px-4 py-3.5 text-right">Total Bill</th>
+                        <th className="px-4 py-3.5 text-right">Amount Paid</th>
+                        <th className="px-4 py-3.5 text-right">Balance</th>
                         <th className="px-4 py-3.5">Method</th>
                         <th className="px-4 py-3.5">Status</th>
                         <th className="px-4 py-3.5 text-right">Actions</th>
@@ -232,34 +308,39 @@ const Payments = () => {
                         <tr key={pay.payment_id} className="transition-colors hover:bg-slate-50/80">
                           <td className="px-4 py-3.5">
                             <span className="font-extrabold text-slate-950">#{pay.request_id}</span>
-                            <p className="mt-0.5 text-[11px] text-slate-400">
+                            <p className="mt-0.5 text-xs text-slate-500">
                               {formatDate(pay.payment_date)}
                             </p>
+                            {statusById[pay.request_id] && (
+                              <span className="mt-1 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">
+                                {statusById[pay.request_id]}
+                              </span>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">
                             <p className="font-bold text-slate-900">{pay.customer_name}</p>
-                            <p className="mt-0.5 text-[11px] text-slate-500">{pay.appliance_type}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">{pay.appliance_type}</p>
                           </td>
-                          <td className="px-4 py-3.5 font-semibold text-slate-700">
+                          <td className="px-4 py-3.5 text-right font-semibold text-slate-700">
                             {formatPHP(pay.total_amount)}
                           </td>
-                          <td className="px-4 py-3.5 font-bold text-emerald-600">
+                          <td className="px-4 py-3.5 text-right font-bold text-emerald-600">
                             {formatPHP(pay.amount_paid)}
                           </td>
-                          <td className="px-4 py-3.5 font-semibold text-slate-700">
+                          <td className="px-4 py-3.5 text-right font-semibold text-slate-700">
                             {formatPHP(pay.balance)}
                           </td>
                           <td className="px-4 py-3.5">
                             <span className="font-semibold text-slate-800">{pay.payment_method}</span>
                             {pay.notes && (
-                              <span className="mt-0.5 block text-[11px] text-slate-400">
+                              <span className="mt-0.5 block text-xs text-slate-500">
                                 {pay.notes}
                               </span>
                             )}
                           </td>
                           <td className="px-4 py-3.5">
                             <span
-                              className={`inline-flex rounded-lg border px-2.5 py-0.5 text-[11px] font-bold ${
+                              className={`inline-flex rounded-lg border px-2.5 py-0.5 text-xs font-bold ${
                                 PAYMENT_BADGE[pay.payment_status] || 'bg-slate-100 text-slate-700'
                               }`}
                             >
@@ -276,7 +357,7 @@ const Payments = () => {
                                   )
                                 }
                                 title="Download PDF Official Receipt"
-                                className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 transition hover:bg-blue-100"
+                                className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-600 transition hover:bg-blue-100"
                               >
                                 <FileDown className="h-3.5 w-3.5" />
                                 {pay.payment_status === 'Paid' ? 'Receipt PDF' : 'PDF'}
@@ -285,13 +366,8 @@ const Payments = () => {
                               {pay.payment_status !== 'Paid' && (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setEditingPayment({
-                                      ...pay,
-                                      payment_notes: pay.notes,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-emerald-700"
+                                  onClick={() => requestSettle(pay)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-700"
                                 >
                                   <Edit3 className="h-3.5 w-3.5" />
                                   Settle Balance
@@ -311,6 +387,69 @@ const Payments = () => {
           <BillingPreferences mode="admin" />
         )}
       </div>
+
+      {guard &&
+        (() => {
+          const info = getPaymentGuard(statusById[guard.request_id], guard);
+          if (!info) return null;
+          const tone = GUARD_TONES[info.tone];
+          return (
+            <div
+              onClick={() => setGuard(null)}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="guard-title"
+                aria-describedby="guard-desc"
+                className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+              >
+                <div className="flex items-start gap-3.5">
+                  <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${tone.box}`}>
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 id="guard-title" className="text-base font-extrabold text-slate-950">
+                      {info.title}
+                    </h3>
+                    <p id="guard-desc" className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                      {info.body}
+                    </p>
+                  </div>
+                </div>
+
+                <dl className="mt-4 divide-y divide-slate-100 rounded-xl bg-slate-50 px-3.5 text-sm">
+                  {info.summary.map(([label, value]) => (
+                    <div key={label} className="flex items-center justify-between py-2.5">
+                      <dt className="font-semibold text-slate-600">{label}</dt>
+                      <dd className="font-extrabold text-slate-950">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="mt-5 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setGuard(null)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    Go back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmGuard}
+                    className={`rounded-xl px-4 py-2.5 text-sm font-bold text-white transition ${tone.btn}`}
+                  >
+                    {info.confirmLabel}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
       {editingPayment && (
         <PaymentModal

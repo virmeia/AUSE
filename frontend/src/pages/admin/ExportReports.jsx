@@ -28,6 +28,12 @@ const MONTHS = [
   { value: '12', label: 'December' },
 ];
 
+const formatPHP = (val) =>
+  `₱${Number(val || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
 const ExportReports = () => {
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -39,21 +45,25 @@ const ExportReports = () => {
   const [selectedMonth, setSelectedMonth] = useState('ALL');
   const [billingStatus, setBillingStatus] = useState('ALL');
 
-  // Dynamic year dropdown starting at 2026
+  const isCustomDateRange = Boolean(startDate || endDate);
+
   const currentYear = new Date().getFullYear();
   const yearOptions = Array.from(
     { length: Math.max(1, currentYear - 2026 + 1) },
     (_, idx) => String(2026 + idx)
   );
 
-  const fetchReports = async (filters = {}) => {
+  const fetchReports = async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (filters.start_date) params.append('start_date', filters.start_date);
-      if (filters.end_date) params.append('end_date', filters.end_date);
-      if (filters.year && filters.year !== 'ALL') params.append('year', filters.year);
-      if (filters.month && filters.month !== 'ALL') params.append('month', filters.month);
+      if (isCustomDateRange) {
+        if (startDate) params.append('start_date', startDate);
+        if (endDate) params.append('end_date', endDate);
+      } else {
+        if (selectedYear !== 'ALL') params.append('year', selectedYear);
+        if (selectedMonth !== 'ALL') params.append('month', selectedMonth);
+      }
 
       const { data } = await api.get(`/admin/reports?${params.toString()}`);
       setReportData(data);
@@ -65,13 +75,25 @@ const ExportReports = () => {
   };
 
   useEffect(() => {
-    fetchReports({
-      start_date: startDate,
-      end_date: endDate,
-      year: selectedYear,
-      month: selectedMonth,
-    });
+    fetchReports();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, endDate, selectedYear, selectedMonth]);
+
+  const handleStartDateChange = (val) => {
+    setStartDate(val);
+    if (val) {
+      setSelectedYear('ALL');
+      setSelectedMonth('ALL');
+    }
+  };
+
+  const handleEndDateChange = (val) => {
+    setEndDate(val);
+    if (val) {
+      setSelectedYear('ALL');
+      setSelectedMonth('ALL');
+    }
+  };
 
   const handleResetFilters = () => {
     setStartDate('');
@@ -81,36 +103,52 @@ const ExportReports = () => {
     setBillingStatus('ALL');
   };
 
-  // Client-side month & billing status filtering
+  // Client-side filtering (respects custom date range override)
   const rawRows = reportData?.reportRows || [];
   const reportRows = rawRows.filter((row) => {
-    if (selectedMonth !== 'ALL') {
-      const parsed = row.date_requested ? new Date(row.date_requested) : null;
-      if (
-        parsed &&
-        !Number.isNaN(parsed.getTime()) &&
-        String(parsed.getMonth() + 1) !== selectedMonth
-      ) {
+    const parsed = row.date_requested ? new Date(row.date_requested) : null;
+    const validDate = parsed && !Number.isNaN(parsed.getTime());
+
+    if (isCustomDateRange && validDate) {
+      const rowYmd = parsed.toISOString().split('T')[0];
+      if (startDate && rowYmd < startDate) return false;
+      if (endDate && rowYmd > endDate) return false;
+    } else if (!isCustomDateRange && validDate) {
+      if (selectedYear !== 'ALL' && String(parsed.getFullYear()) !== selectedYear) {
+        return false;
+      }
+      if (selectedMonth !== 'ALL' && String(parsed.getMonth() + 1) !== selectedMonth) {
         return false;
       }
     }
+
     if (billingStatus !== 'ALL' && (row.billing_status || 'Unbilled') !== billingStatus) {
       return false;
     }
     return true;
   });
 
+  // Live totals for the Quoted / Settled / Outstanding bar
+  const totalQuoted = reportRows.reduce((sum, r) => sum + Number(r.quoted_fee || 0), 0);
+  const totalSettled = reportRows.reduce((sum, r) => sum + Number(r.settled_amount || 0), 0);
+  const totalOutstanding = reportRows.reduce(
+    (sum, r) => sum + Number(r.remaining_balance || 0),
+    0
+  );
+
   const getDateSuffix = () => {
+    if (isCustomDateRange) {
+      return `${startDate || 'start'}_to_${endDate || 'today'}`;
+    }
     const monthLabel =
       selectedMonth !== 'ALL'
         ? MONTHS.find((m) => m.value === selectedMonth)?.label || selectedMonth
         : '';
 
-    return startDate || endDate
-      ? `${startDate || 'start'}_to_${endDate || 'today'}`
-      : [selectedYear !== 'ALL' ? selectedYear : '', monthLabel]
-          .filter(Boolean)
-          .join('_') || new Date().toISOString().split('T')[0];
+    return (
+      [selectedYear !== 'ALL' ? selectedYear : '', monthLabel].filter(Boolean).join('_') ||
+      new Date().toISOString().split('T')[0]
+    );
   };
 
   const handleExportCSV = () => {
@@ -177,10 +215,13 @@ const ExportReports = () => {
     setExportingPdf(true);
     try {
       const params = new URLSearchParams();
-      if (startDate) params.append('start_date', startDate);
-      if (endDate) params.append('end_date', endDate);
-      if (selectedYear !== 'ALL') params.append('year', selectedYear);
-      if (selectedMonth !== 'ALL') params.append('month', selectedMonth);
+      if (isCustomDateRange) {
+        if (startDate) params.append('start_date', startDate);
+        if (endDate) params.append('end_date', endDate);
+      } else {
+        if (selectedYear !== 'ALL') params.append('year', selectedYear);
+        if (selectedMonth !== 'ALL') params.append('month', selectedMonth);
+      }
       if (billingStatus !== 'ALL') params.append('billing_status', billingStatus);
 
       const response = await api.get(`/admin/reports/pdf?${params.toString()}`, {
@@ -206,8 +247,7 @@ const ExportReports = () => {
   };
 
   const hasFilters =
-    startDate ||
-    endDate ||
+    isCustomDateRange ||
     selectedYear !== 'ALL' ||
     selectedMonth !== 'ALL' ||
     billingStatus !== 'ALL';
@@ -215,7 +255,7 @@ const ExportReports = () => {
   return (
     <Layout>
       <div className="mx-auto max-w-7xl space-y-6">
-        {/* ── Header ────────────────────────────────────────────── */}
+        {/* Header */}
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
             <div className="flex items-center gap-2.5">
@@ -223,7 +263,7 @@ const ExportReports = () => {
                 <FileBarChart2 className="h-5 w-5" />
               </div>
               <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-                Reports & Export
+                Reports &amp; Export
               </h1>
             </div>
             <p className="ml-11 mt-1 text-sm text-slate-500">
@@ -250,7 +290,7 @@ const ExportReports = () => {
           </div>
         </div>
 
-        {/* ── Filter Bar ────────────────────────────────────────── */}
+        {/* Filter Bar */}
         <div className="no-print flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 sm:mr-2 sm:self-center">
             <Filter className="h-4 w-4 text-blue-600" />
@@ -263,8 +303,9 @@ const ExportReports = () => {
             </label>
             <select
               value={selectedYear}
+              disabled={isCustomDateRange}
               onChange={(e) => setSelectedYear(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
             >
               <option value="ALL">All Years</option>
               {yearOptions.map((yr) => (
@@ -281,8 +322,9 @@ const ExportReports = () => {
             </label>
             <select
               value={selectedMonth}
+              disabled={isCustomDateRange}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
             >
               <option value="ALL">All Months</option>
               {MONTHS.map((m) => (
@@ -317,7 +359,7 @@ const ExportReports = () => {
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => handleStartDateChange(e.target.value)}
               className="rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
             />
           </div>
@@ -329,7 +371,7 @@ const ExportReports = () => {
             <input
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => handleEndDateChange(e.target.value)}
               className="rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
             />
           </div>
@@ -349,16 +391,38 @@ const ExportReports = () => {
           </span>
         </div>
 
-        {/* ── Report Table ──────────────────────────────────────── */}
+        {/* Report Table Card with Restored Quoted / Settled / Outstanding Strip */}
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Wrench className="h-4 w-4 text-blue-600" />
-              Consolidated Service & Billing Report
+              Consolidated Service &amp; Billing Report
             </div>
             <span className="text-xs text-slate-400">
-              Joined across Repair Requests, Clients & Payments
+              Joined across Repair Requests, Clients &amp; Payments
             </span>
+          </div>
+
+          {/* Quoted / Settled / Outstanding Summary Strip */}
+          <div className="grid grid-cols-1 divide-y divide-slate-200 border-b border-slate-200 bg-slate-50/40 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div className="px-6 py-4">
+              <p className="text-xs font-medium text-slate-500">Quoted</p>
+              <p className="mt-1 text-base font-extrabold text-slate-950">
+                {loading ? '—' : formatPHP(totalQuoted)}
+              </p>
+            </div>
+            <div className="px-6 py-4">
+              <p className="text-xs font-medium text-slate-500">Settled</p>
+              <p className="mt-1 text-base font-extrabold text-emerald-600">
+                {loading ? '—' : formatPHP(totalSettled)}
+              </p>
+            </div>
+            <div className="px-6 py-4">
+              <p className="text-xs font-medium text-slate-500">Outstanding</p>
+              <p className="mt-1 text-base font-extrabold text-amber-600">
+                {loading ? '—' : formatPHP(totalOutstanding)}
+              </p>
+            </div>
           </div>
 
           {loading ? (

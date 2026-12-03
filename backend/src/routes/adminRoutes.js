@@ -14,10 +14,12 @@ const {
 const {
   getAllTechnicians,
   createTechnician,
+  updateTechnician,
   assignTechnician,
   getTechnicianJobs,
   toggleTechnicianStatus,
 } = require('../controllers/technicianController');
+const { getAllReviews } = require('../controllers/reviewController');
 const { protect, adminOnly } = require('../middleware/authMiddleware');
 
 // Shared notification routes (Customer, Technician & Admin)
@@ -32,11 +34,13 @@ router.get('/customers', protect, adminOnly, getAllCustomers);
 router.get('/reports', protect, adminOnly, getDashboardReports);
 router.get('/activity-logs', protect, adminOnly, getActivityLogs);
 router.get('/reports/pdf', protect, adminOnly, exportReportsPdf);
+router.get('/reviews', protect, adminOnly, getAllReviews);
 
 // Admin Technician Management & Dispatch
 router.get('/technicians', protect, adminOnly, getAllTechnicians);
 router.get('/technicians/:id/jobs', protect, adminOnly, getTechnicianJobs);
 router.post('/technicians', protect, adminOnly, createTechnician);
+router.put('/technicians/:id', protect, adminOnly, updateTechnician);
 router.put('/requests/:id/assign', protect, adminOnly, assignTechnician);
 router.put('/technicians/:id/status', protect, adminOnly, toggleTechnicianStatus);
 

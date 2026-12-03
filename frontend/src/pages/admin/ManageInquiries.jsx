@@ -27,26 +27,36 @@ const ManageInquiries = () => {
   const [search, setSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [publishTarget, setPublishTarget] = useState(null);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const [inqRes, revRes] = await Promise.all([
         api.get('/inquiries'),
-        api.get('/reviews').catch(() => ({ data: [] })),
+        api.get('/admin/reviews').catch(() => ({ data: [] })),
       ]);
       setInquiries(Array.isArray(inqRes.data) ? inqRes.data : []);
       setReviews(Array.isArray(revRes.data) ? revRes.data : revRes.data?.reviews || []);
     } catch (err) {
-      console.error('Failed to fetch inbox:', err);
-      toast.error('Failed to load inbox.');
+      if (!silent) {
+        console.error('Failed to fetch inbox:', err);
+        toast.error('Failed to load inbox.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchData();
+    const timer = setInterval(() => fetchData({ silent: true }), 15000);
+    const onFocus = () => fetchData({ silent: true });
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const updateInquiry = async (id, payload, successMsg) => {
@@ -72,6 +82,24 @@ const ManageInquiries = () => {
     } finally {
       setDeleting(false);
     }
+  };
+
+  useEffect(() => {
+    if (!publishTarget && !deleteTarget) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setPublishTarget(null);
+        if (!deleting) setDeleteTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [publishTarget, deleteTarget, deleting]);
+
+  const confirmPublish = () => {
+    if (!publishTarget) return;
+    updateInquiry(publishTarget.inquiry_id, { is_published: true }, 'Published to landing page!');
+    setPublishTarget(null);
   };
 
   const inquiryCount = inquiries.filter((i) => (i.category || 'Inquiry') === 'Inquiry').length;
@@ -147,6 +175,7 @@ const ManageInquiries = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('Inquiry')}
+                aria-pressed={activeTab === 'Inquiry'}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
                   activeTab === 'Inquiry'
                     ? 'bg-blue-600 text-white shadow-xs'
@@ -156,7 +185,7 @@ const ManageInquiries = () => {
                 <Mail className="h-3.5 w-3.5" />
                 Inquiries
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  className={`rounded-full px-2 py-0.5 text-xs ${
                     activeTab === 'Inquiry'
                       ? 'bg-white/20 text-white'
                       : 'bg-white text-slate-700'
@@ -169,6 +198,7 @@ const ManageInquiries = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('Feedback')}
+                aria-pressed={activeTab === 'Feedback'}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
                   activeTab === 'Feedback'
                     ? 'bg-blue-600 text-white shadow-xs'
@@ -178,7 +208,7 @@ const ManageInquiries = () => {
                 <MessageSquare className="h-3.5 w-3.5" />
                 Public Feedback
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  className={`rounded-full px-2 py-0.5 text-xs ${
                     activeTab === 'Feedback'
                       ? 'bg-white/20 text-white'
                       : 'bg-white text-slate-700'
@@ -191,6 +221,7 @@ const ManageInquiries = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('Reviews')}
+                aria-pressed={activeTab === 'Reviews'}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
                   activeTab === 'Reviews'
                     ? 'bg-blue-600 text-white shadow-xs'
@@ -200,7 +231,7 @@ const ManageInquiries = () => {
                 <Award className="h-3.5 w-3.5" />
                 Service Reviews
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  className={`rounded-full px-2 py-0.5 text-xs ${
                     activeTab === 'Reviews'
                       ? 'bg-white/20 text-white'
                       : 'bg-white text-slate-700'
@@ -223,7 +254,7 @@ const ManageInquiries = () => {
                       ? 'Search customer, tech, ticket #...'
                       : 'Search sender or message...'
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-blue-600 focus:bg-white sm:w-56"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15 sm:w-56"
                 />
               </div>
 
@@ -246,10 +277,10 @@ const ManageInquiries = () => {
         {/* ── List Container ────────────────────────────────────── */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           {loading ? (
-            <p className="py-8 text-center text-xs text-slate-400">Loading records...</p>
+            <p className="py-8 text-center text-xs text-slate-500">Loading records...</p>
           ) : activeTab === 'Reviews' ? (
             filteredReviews.length === 0 ? (
-              <p className="py-8 text-center text-xs text-slate-400">
+              <p className="py-8 text-center text-xs text-slate-500">
                 No verified post-repair reviews submitted yet.
               </p>
             ) : (
@@ -259,22 +290,22 @@ const ManageInquiries = () => {
                     key={rev.review_id}
                     className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"
                   >
-                    <div className="space-y-1.5">
+                    <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-extrabold text-slate-950">
                           {rev.customer_name || 'Verified Customer'}
                         </span>
-                        <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                        <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">
                           Ticket #{rev.request_id}
                         </span>
                         {rev.appliance_type && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                             <Wrench className="h-3 w-3 text-slate-500" />
                             {rev.appliance_type}
                           </span>
                         )}
                         {rev.technician_name && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                             <UserCheck className="h-3 w-3" />
                             Tech: {rev.technician_name}
                           </span>
@@ -292,16 +323,16 @@ const ManageInquiries = () => {
                             }`}
                           />
                         ))}
-                        <span className="ml-1 text-[11px] font-bold text-slate-700">
+                        <span className="ml-1 text-xs font-bold text-slate-700">
                           {rev.rating}/5
                         </span>
                       </div>
 
                       {rev.comment && (
-                        <p className="text-xs leading-relaxed text-slate-600">{rev.comment}</p>
+                        <p className="text-xs leading-relaxed wrap-break-word text-slate-600">{rev.comment}</p>
                       )}
 
-                      <p className="text-[10px] text-slate-400">
+                      <p className="text-xs text-slate-500">
                         <Clock className="mr-1 inline h-3 w-3" />
                         {rev.created_at ? new Date(rev.created_at).toLocaleString() : ''}
                       </p>
@@ -311,7 +342,7 @@ const ManageInquiries = () => {
               </div>
             )
           ) : filteredItems.length === 0 ? (
-            <p className="py-8 text-center text-xs text-slate-400">
+            <p className="py-8 text-center text-xs text-slate-500">
               No {activeTab.toLowerCase()} records match the current filter.
             </p>
           ) : (
@@ -323,15 +354,15 @@ const ManageInquiries = () => {
                     key={inq.inquiry_id}
                     className="flex flex-col justify-between gap-4 py-4 lg:flex-row lg:items-center"
                   >
-                    <div className="space-y-1.5">
+                    <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-extrabold text-slate-950">
                           {inq.sender_name}
                         </span>
-                        <span className="text-xs text-slate-400">{inq.sender_email}</span>
+                        <span className="text-xs text-slate-500">{inq.sender_email}</span>
 
                         <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold ${
                             inq.status === 'New'
                               ? 'bg-amber-50 text-amber-700'
                               : inq.status === 'Replied'
@@ -343,7 +374,7 @@ const ManageInquiries = () => {
                         </span>
 
                         {activeTab === 'Feedback' && isPublished && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
                             <Globe className="h-3 w-3" />
                             Published
                           </span>
@@ -365,8 +396,8 @@ const ManageInquiries = () => {
                         </div>
                       )}
 
-                      <p className="text-xs leading-relaxed text-slate-600">{inq.message}</p>
-                      <p className="text-[10px] text-slate-400">
+                      <p className="text-xs leading-relaxed wrap-break-word text-slate-600">{inq.message}</p>
+                      <p className="text-xs text-slate-500">
                         <Clock className="mr-1 inline h-3 w-3" />
                         {new Date(inq.created_at).toLocaleString()}
                       </p>
@@ -377,13 +408,9 @@ const ManageInquiries = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            updateInquiry(
-                              inq.inquiry_id,
-                              { is_published: !isPublished },
-                              !isPublished
-                                ? 'Published to landing page!'
-                                : 'Removed from landing page.'
-                            )
+                            isPublished
+                              ? updateInquiry(inq.inquiry_id, { is_published: false }, 'Removed from landing page.')
+                              : setPublishTarget(inq)
                           }
                           className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                             isPublished
@@ -407,7 +434,9 @@ const ManageInquiries = () => {
 
                       <a
                         href={`mailto:${inq.sender_email}?subject=Re: AUSE Appliance Service ${activeTab}`}
-                        onClick={() => updateInquiry(inq.inquiry_id, { status: 'Replied' })}
+                        onClick={() => {
+                          if (inq.status === 'New') updateInquiry(inq.inquiry_id, { status: 'Replied' });
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-600 transition hover:bg-blue-100"
                       >
                         <Mail className="h-3.5 w-3.5" />
@@ -435,6 +464,7 @@ const ManageInquiries = () => {
                         type="button"
                         onClick={() => setDeleteTarget(inq)}
                         title="Delete"
+                        aria-label="Delete"
                         className="rounded-xl p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -448,6 +478,56 @@ const ManageInquiries = () => {
         </div>
       </div>
 
+      {/* Publish confirmation: this goes on the public landing page */}
+      {publishTarget && (
+        <div
+          onClick={() => setPublishTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="publish-title"
+            className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
+                <Globe className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 id="publish-title" className="text-base font-extrabold text-slate-950">
+                  Publish this feedback publicly?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  <strong>{publishTarget.sender_name}</strong>&apos;s name, star rating, and message
+                  will be visible to anyone on the landing page. Their email address stays private.
+                  You can unpublish it anytime.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setPublishTarget(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmPublish}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
+              >
+                Publish
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* In-App Delete Confirmation Modal */}
       {deleteTarget && (
         <div
@@ -456,6 +536,8 @@ const ManageInquiries = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
+            role="alertdialog"
+            aria-modal="true"
             className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start gap-3">
@@ -476,6 +558,7 @@ const ManageInquiries = () => {
             <div className="mt-6 flex justify-end gap-2.5">
               <button
                 type="button"
+                autoFocus
                 onClick={() => setDeleteTarget(null)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
               >

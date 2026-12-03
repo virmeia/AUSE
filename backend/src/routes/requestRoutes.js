@@ -9,6 +9,7 @@ const {
   submitDiagnosisQuote,
   respondToQuote,
   scheduleVisit,
+  customerRequestReschedule,
   cancelRequest,
   getQuotationItems,
   saveQuotationItems,
@@ -22,6 +23,7 @@ const upload = require('../middleware/uploadMiddleware');
 router.post('/', protect, upload.single('appliance_image'), createRequest);
 router.get('/my-requests', protect, getMyRequests);
 router.put('/:id/quote-response', protect, respondToQuote);
+router.put('/:id/reschedule', protect, customerRequestReschedule);
 router.post('/:id/claim-warranty', protect, claimWarranty);
 
 // Admin routes

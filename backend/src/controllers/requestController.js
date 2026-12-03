@@ -3,6 +3,8 @@ const logActivity = require('../utils/activityLogger');
 const { sendUserEmailAsync } = require('../utils/mailer');
 const { streamReceiptPdf } = require('../utils/receiptPdf');
 
+const RESCHEDULE_CUTOFF_HOURS = 12;
+
 // Helper: Insert an in-app notification for a user
 const createNotification = async (userId, requestId, title, message) => {
   try {
@@ -12,6 +14,90 @@ const createNotification = async (userId, requestId, title, message) => {
     );
   } catch (err) {
     console.error('Notification insert error:', err.message);
+  }
+};
+
+// Helper: Parse a time window like "8:00 AM - 10:00 AM" into [startMinutes, endMinutes]
+const parseTimeRange = (slot) => {
+  if (!slot || typeof slot !== 'string') return null;
+  const parts = slot.split('-').map((s) => s.trim());
+  if (parts.length !== 2) return null;
+
+  const toMinutes = (t) => {
+    const match = t.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!match) return null;
+    let hours = Number(match[1]);
+    const mins = Number(match[2]);
+    const period = match[3].toUpperCase();
+    if (period === 'PM' && hours !== 12) hours += 12;
+    if (period === 'AM' && hours === 12) hours = 0;
+    return hours * 60 + mins;
+  };
+
+  const start = toMinutes(parts[0]);
+  const end = toMinutes(parts[1]);
+  if (start === null || end === null || end <= start) return null;
+  return [start, end];
+};
+
+// Helper: Compute exact Date object for the start of a scheduled visit
+const getVisitStartDateTime = (scheduledDate, scheduledTime) => {
+  if (!scheduledDate) return null;
+  const dateStr =
+    scheduledDate instanceof Date
+      ? scheduledDate.toLocaleDateString('en-CA')
+      : String(scheduledDate).slice(0, 10);
+
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return null;
+
+  const range = parseTimeRange(scheduledTime);
+  const startMins = range ? range[0] : 8 * 60;
+  const hours = Math.floor(startMins / 60);
+  const mins = startMins % 60;
+  return new Date(y, m - 1, d, hours, mins, 0, 0);
+};
+
+// Helper: Check & send 24-hour reminder notification for upcoming scheduled visits
+const checkAndSend24hReminders = async (customerId) => {
+  try {
+    const [scheduled] = await pool.query(
+      `SELECT request_id, appliance_type, scheduled_date, scheduled_time
+       FROM repair_requests
+       WHERE customer_id = ? AND status = 'Scheduled' AND COALESCE(reminder_24h_sent, 0) = 0 AND scheduled_date IS NOT NULL`,
+      [customerId]
+    );
+
+    const now = new Date();
+    for (const item of scheduled) {
+      const visitStart = getVisitStartDateTime(item.scheduled_date, item.scheduled_time);
+      if (!visitStart) continue;
+
+      const hoursUntilVisit = (visitStart.getTime() - now.getTime()) / (1000 * 60 * 60);
+      if (hoursUntilVisit > 0 && hoursUntilVisit <= 24) {
+        const cutoffTime = new Date(visitStart.getTime() - RESCHEDULE_CUTOFF_HOURS * 60 * 60 * 1000);
+        const cutoffFormatted = cutoffTime.toLocaleString('en-PH', {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+
+        await createNotification(
+          customerId,
+          item.request_id,
+          'Upcoming Home-Service Reminder',
+          `Reminder: Your ${item.appliance_type} repair is scheduled within 24 hours (${item.scheduled_time || 'scheduled window'}). Need to reschedule? You can still request changes until ${cutoffFormatted} (${RESCHEDULE_CUTOFF_HOURS} hours before arrival).`
+        );
+
+        await pool.query(
+          'UPDATE repair_requests SET reminder_24h_sent = 1 WHERE request_id = ?',
+          [item.request_id]
+        );
+      }
+    }
+  } catch (err) {
+    console.error('24h reminder check error:', err.message);
   }
 };
 
@@ -25,6 +111,7 @@ const createRequest = async (req, res) => {
     problem_description,
     service_address,
     preferred_date,
+    preferred_time,
   } = req.body;
 
   if (!appliance_type || !problem_description || !service_address || !preferred_date) {
@@ -38,8 +125,8 @@ const createRequest = async (req, res) => {
   try {
     const [result] = await pool.query(
       `INSERT INTO repair_requests 
-       (customer_id, appliance_type, brand_model, problem_description, appliance_image, service_address, preferred_date, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending')`,
+       (customer_id, appliance_type, brand_model, problem_description, appliance_image, service_address, preferred_date, preferred_time, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending')`,
       [
         req.user.user_id,
         appliance_type,
@@ -48,6 +135,7 @@ const createRequest = async (req, res) => {
         appliance_image,
         service_address,
         preferred_date || null,
+        preferred_time || null,
       ]
     );
 
@@ -58,7 +146,7 @@ const createRequest = async (req, res) => {
       `Submitted ${appliance_type} repair request (#${result.insertId}).`
     );
 
-    // Notify all Admin accounts of the new request
+    // Notify all Admin accounts of the new request (Admins keep ticket #)
     const [admins] = await pool.query("SELECT user_id FROM users WHERE role = 'admin'");
     for (const admin of admins) {
       await createNotification(
@@ -84,6 +172,8 @@ const createRequest = async (req, res) => {
 // @access  Private (Customer)
 const getMyRequests = async (req, res) => {
   try {
+    await checkAndSend24hReminders(req.user.user_id);
+
     const [rows] = await pool.query(
       `SELECT r.*, p.payment_id, p.total_amount, p.amount_paid, p.balance, p.payment_status,
               t.full_name AS technician_name, t.phone_number AS technician_phone
@@ -128,6 +218,10 @@ const getAllRequests = async (req, res) => {
 // @access  Private
 const getRequestById = async (req, res) => {
   try {
+    if (req.user.role === 'customer') {
+      await checkAndSend24hReminders(req.user.user_id);
+    }
+
     const [rows] = await pool.query(
       `SELECT r.*, u.full_name AS customer_name, u.email AS customer_email, u.phone_number AS customer_phone,
               t.full_name AS technician_name,
@@ -161,6 +255,7 @@ const getRequestById = async (req, res) => {
       [req.params.id]
     );
     request.review = reviewRows[0] || null;
+    request.reschedule_cutoff_hours = RESCHEDULE_CUTOFF_HOURS;
 
     res.json(request);
   } catch (error) {
@@ -226,7 +321,7 @@ const updateRequestStatus = async (req, res) => {
       ticket.customer_id,
       ticket.request_id,
       `Repair Request ${status}`,
-      `Your ${ticket.appliance_type} repair request (#${ticket.request_id}) is now marked as ${status}.`
+      `Your ${ticket.appliance_type} repair request is now marked as ${status}.`
     );
 
     await logActivity(
@@ -277,13 +372,13 @@ const submitDiagnosisQuote = async (req, res) => {
       ticket.customer_id,
       ticket.request_id,
       'Repair Quotation Ready',
-      `A quotation of ₱${Number(estimated_cost).toLocaleString()} is ready for your ${ticket.appliance_type} (#${ticket.request_id}). Please review and approve.`
+      `A quotation of ₱${Number(estimated_cost).toLocaleString()} is ready for your ${ticket.appliance_type}. Please review and approve.`
     );
     sendUserEmailAsync(
       pool,
       ticket.customer_id,
-      `AUSE Quotation Ready — Ticket #${ticket.request_id}`,
-      `Your repair quotation of ₱${Number(estimated_cost).toLocaleString()} for ${ticket.appliance_type} (#${ticket.request_id}) is ready. Log in to your AUSE Customer Portal to review and approve.`
+      `AUSE Quotation Ready — ${ticket.appliance_type}`,
+      `Your repair quotation of ₱${Number(estimated_cost).toLocaleString()} for ${ticket.appliance_type} is ready. Log in to your AUSE Customer Portal to review and approve.`
     );
 
     res.json({ message: 'Diagnosis and quotation sent to customer.' });
@@ -385,6 +480,7 @@ const scheduleVisit = async (req, res) => {
     await pool.query(
       `UPDATE repair_requests 
        SET scheduled_date = ?, scheduled_time = ?, status = 'Scheduled',
+           reminder_24h_sent = 0,
            admin_remarks = COALESCE(?, admin_remarks)
        WHERE request_id = ?`,
       [scheduled_date, scheduled_time, admin_remarks || null, req.params.id]
@@ -394,13 +490,106 @@ const scheduleVisit = async (req, res) => {
       ticket.customer_id,
       ticket.request_id,
       'Home-Service Visit Scheduled',
-      `Your ${ticket.appliance_type} repair visit (#${ticket.request_id}) is scheduled on ${scheduled_date} (${scheduled_time}).`
+      `Your ${ticket.appliance_type} repair visit is scheduled on ${scheduled_date} (${scheduled_time}).`
     );
 
     res.json({ message: 'Home-service appointment scheduled successfully.' });
   } catch (error) {
     console.error('Schedule Visit Error:', error);
     res.status(500).json({ message: 'Server error scheduling home-service visit.' });
+  }
+};
+
+// @desc    Customer requests a reschedule before the 12-hour cutoff
+// @route   PUT /api/requests/:id/reschedule
+// @access  Private (Customer)
+const customerRequestReschedule = async (req, res) => {
+  const requestId = req.params.id;
+  const { preferred_date, preferred_time, reason } = req.body;
+
+  if (!preferred_date || !preferred_time || !reason || !reason.trim()) {
+    return res.status(400).json({
+      message: 'New preferred date, time window, and reschedule reason are required.',
+    });
+  }
+
+  try {
+    const [[ticket]] = await pool.query(
+      'SELECT * FROM repair_requests WHERE request_id = ?',
+      [requestId]
+    );
+
+    if (!ticket) {
+      return res.status(404).json({ message: 'Repair request not found.' });
+    }
+    if (ticket.customer_id !== req.user.user_id) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+    if (ticket.status !== 'Scheduled') {
+      return res.status(400).json({
+        message: 'Only scheduled visits can be rescheduled through the portal.',
+      });
+    }
+
+    // Enforce 12-hour cutoff before scheduled arrival window
+    const visitStart = getVisitStartDateTime(ticket.scheduled_date, ticket.scheduled_time);
+    if (visitStart) {
+      const hoursLeft = (visitStart.getTime() - Date.now()) / (1000 * 60 * 60);
+      if (hoursLeft < RESCHEDULE_CUTOFF_HOURS) {
+        return res.status(400).json({
+          message: `Rescheduling is locked within ${RESCHEDULE_CUTOFF_HOURS} hours of your scheduled visit. Please message our support team for urgent changes.`,
+        });
+      }
+    }
+
+    const cleanReason = reason.trim();
+    const remarkNote = `Customer Reschedule Request (${preferred_date} • ${preferred_time}): ${cleanReason}`;
+
+    await pool.query(
+      `UPDATE repair_requests
+       SET preferred_date = ?,
+           preferred_time = ?,
+           scheduled_date = NULL,
+           scheduled_time = NULL,
+           status = 'Quote Approved',
+           reminder_24h_sent = 0,
+           admin_remarks = ?
+       WHERE request_id = ?`,
+      [preferred_date, preferred_time, remarkNote, requestId]
+    );
+
+    const [admins] = await pool.query("SELECT user_id FROM users WHERE role = 'admin'");
+    for (const admin of admins) {
+      await createNotification(
+        admin.user_id,
+        ticket.request_id,
+        'Customer Reschedule Request',
+        `Customer requested to move ${ticket.appliance_type} (#${ticket.request_id}) to ${preferred_date} (${preferred_time}). Reason: ${cleanReason}`
+      );
+    }
+
+    if (ticket.technician_id) {
+      await createNotification(
+        ticket.technician_id,
+        ticket.request_id,
+        'Visit Pending Reschedule',
+        `Customer requested to reschedule Ticket #${ticket.request_id} (${ticket.appliance_type}). Admin will confirm the updated slot.`
+      );
+    }
+
+    await logActivity(
+      req.user.user_id,
+      'Reschedule Requested',
+      'Repair Requests',
+      `Customer requested reschedule for Ticket #${requestId} to ${preferred_date} (${preferred_time}).`
+    );
+
+    res.json({
+      message: 'Reschedule request submitted! Our team will confirm your updated technician slot shortly.',
+    });
+  } catch (error) {
+    console.error('Customer Reschedule Error:', error);
+    res.status(500).json({ message: 'Server error submitting reschedule request.' });
   }
 };
 
@@ -421,22 +610,28 @@ const cancelRequest = async (req, res) => {
     }
 
     const ticket = rows[0];
+    const customerCancellableStatuses = ['Pending', 'Approved', 'Quoted', 'Quote Rejected'];
 
     if (req.user.role !== 'admin') {
       if (ticket.customer_id !== req.user.user_id) {
         return res.status(403).json({ message: 'Not authorized to cancel this request.' });
       }
-      if (ticket.status !== 'Pending') {
+      if (!customerCancellableStatuses.includes(ticket.status)) {
         return res.status(400).json({
-          message: 'Only Pending repair requests can be cancelled by the customer.',
+          message: 'Requests can only be cancelled before a quotation is approved and dispatched.',
+        });
+      }
+      if (!reason || !reason.trim()) {
+        return res.status(400).json({
+          message: 'Please select or provide a reason for cancelling your request.',
         });
       }
     } else if (ticket.status === 'Completed') {
       return res.status(400).json({ message: 'Completed requests cannot be cancelled.' });
     }
 
-    const remarkText = reason
-      ? `Cancelled (${req.user.role}): ${reason}`
+    const remarkText = reason && reason.trim()
+      ? `Cancelled (${req.user.role}): ${reason.trim()}`
       : `Cancelled by ${req.user.role}`;
 
     await pool.query(
@@ -446,19 +641,35 @@ const cancelRequest = async (req, res) => {
       [remarkText, requestId]
     );
 
-    // Zero out balance if the request was cancelled with ₱0 paid
-    await pool.query(
-      `UPDATE payments
-       SET balance = 0
-       WHERE request_id = ? AND COALESCE(amount_paid, 0) <= 0`,
-      [requestId]
-    );
+    // Safely void unpaid payment record without touching generated columns (like balance)
+    try {
+      await pool.query(
+        `UPDATE payments
+         SET total_amount = 0, payment_status = 'Cancelled'
+         WHERE request_id = ? AND COALESCE(amount_paid, 0) <= 0`,
+        [requestId]
+      );
+    } catch (payErr) {
+      console.warn('Payment void notice on cancel:', payErr.message);
+    }
+
+    if (req.user.role === 'customer') {
+      const [admins] = await pool.query("SELECT user_id FROM users WHERE role = 'admin'");
+      for (const admin of admins) {
+        await createNotification(
+          admin.user_id,
+          ticket.request_id,
+          'Request Cancelled by Customer',
+          `Customer cancelled ${ticket.appliance_type} (#${ticket.request_id}). Reason: ${reason.trim()}`
+        );
+      }
+    }
 
     await logActivity(
       req.user.user_id,
       'Request Cancelled',
       'Repair Requests',
-      `Ticket #${requestId} (${ticket.appliance_type}) was marked as Cancelled.`
+      `Ticket #${requestId} (${ticket.appliance_type}) was marked as Cancelled. ${remarkText}`
     );
 
     res.json({ message: 'Repair request has been cancelled.' });
@@ -549,13 +760,13 @@ const saveQuotationItems = async (req, res) => {
         reqRow.customer_id,
         requestId,
         'Itemized Quotation Ready',
-        `Itemized quotation (₱${grandTotal.toLocaleString()}) is ready for your ${reqRow.appliance_type} request #${requestId}.`
+        `Your itemized quotation (₱${grandTotal.toLocaleString()}) is ready for your ${reqRow.appliance_type} repair.`
       );
       sendUserEmailAsync(
         pool,
         reqRow.customer_id,
-        `AUSE Itemized Quotation Ready — Ticket #${requestId}`,
-        `An itemized quotation totaling ₱${grandTotal.toLocaleString()} is ready for your ${reqRow.appliance_type} (#${requestId}). Log in to your AUSE Customer Portal to review the breakdown.`
+        `AUSE Itemized Quotation Ready — ${reqRow.appliance_type}`,
+        `An itemized quotation totaling ₱${grandTotal.toLocaleString()} is ready for your ${reqRow.appliance_type}. Log in to your AUSE Customer Portal to review the breakdown.`
       );
     }
 
@@ -684,6 +895,7 @@ module.exports = {
   submitDiagnosisQuote,
   respondToQuote,
   scheduleVisit,
+  customerRequestReschedule,
   cancelRequest,
   getQuotationItems,
   saveQuotationItems,

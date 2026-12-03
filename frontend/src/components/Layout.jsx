@@ -156,16 +156,29 @@ const Layout = ({ children }) => {
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false);
       if (profileRef.current && !profileRef.current.contains(e.target)) setProfileOpen(false);
     };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileOpen(false);
+        setSidebarOpen(false);
+        if (!savingAccount) setAccountModalOpen(false);
+        if (!savingPwd) setPasswordModalOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [savingAccount, savingPwd]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -303,20 +316,13 @@ const Layout = ({ children }) => {
     .toUpperCase();
 
   const isNavActive = (itemPath) => {
-    const currentFull = `${location.pathname}${location.search}`;
     if (itemPath === '/customer/dashboard') {
       return (
         location.pathname === '/customer/dashboard' ||
         location.pathname.startsWith('/customer/requests/')
       );
     }
-    if (itemPath === '/customer/profile?tab=appliances') {
-      return (
-        location.pathname === '/customer/profile' &&
-        (location.search === '?tab=appliances' || location.search === '')
-      );
-    }
-    return currentFull === itemPath || location.pathname === itemPath;
+    return location.pathname === itemPath;
   };
 
   const renderRightControls = () => (
@@ -340,7 +346,7 @@ const Layout = ({ children }) => {
         </button>
 
         {notifOpen && (
-          <div className="absolute right-0 mt-2.5 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
+          <div className="fixed inset-x-4 top-16 z-40 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2.5 sm:w-80">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <span className="text-sm font-extrabold text-slate-950">Notifications</span>
               {unreadCount > 0 && (
@@ -416,7 +422,7 @@ const Layout = ({ children }) => {
           <div className="absolute right-0 mt-2.5 w-56 divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
             {isCustomer ? (
               <Link
-                to="/customer/profile?tab=profile"
+                to="/customer/profile"
                 onClick={() => setProfileOpen(false)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
@@ -563,15 +569,15 @@ const Layout = ({ children }) => {
       )}
 
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200/70 bg-slate-50/95 py-6 backdrop-blur-md transition-all duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
-          sidebarCollapsed ? 'w-64 px-4 lg:w-20 lg:px-2.5' : 'w-64 px-4'
+        className={`no-print fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200/70 bg-slate-50/95 backdrop-blur-md transition-all duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
+          sidebarCollapsed ? 'w-64 lg:w-20' : 'w-64'
         } ${sidebarOpen ? 'translate-x-0 bg-white' : '-translate-x-full'}`}
       >
         <div
-          className={`flex items-center pb-6 ${
+          className={`flex h-17 shrink-0 items-center border-b border-slate-200/60 ${
             sidebarCollapsed
-              ? 'justify-between px-2 lg:justify-center lg:px-0'
-              : 'justify-between px-2'
+              ? 'justify-between px-5 lg:justify-center lg:px-0'
+              : 'justify-between px-5'
           }`}
         >
           <Link to="/" className="flex items-center gap-2.5" title="AUSE Home">
@@ -587,15 +593,18 @@ const Layout = ({ children }) => {
 
           <button
             onClick={() => setSidebarOpen(false)}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/60 lg:hidden"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden"
+            aria-label="Close sidebar"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="mb-5 h-px bg-linear-to-r from-transparent via-slate-200 to-transparent" />
-
-        <nav className="flex-1 space-y-1.5 overflow-y-auto px-0.5 py-1">
+        <nav
+          className={`flex-1 space-y-1.5 overflow-y-auto py-4 ${
+            sidebarCollapsed ? 'px-4 lg:px-2.5' : 'px-4'
+          }`}
+        >
           {adminNavItems.map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.path;
@@ -644,7 +653,7 @@ const Layout = ({ children }) => {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/60 bg-white/85 px-4 py-3.5 backdrop-blur-md sm:px-8">
+        <header className="no-print sticky top-0 z-20 flex h-17 items-center justify-between border-b border-slate-200/60 bg-white/85 px-4 backdrop-blur-md sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -687,8 +696,16 @@ const Layout = ({ children }) => {
     return (
       <>
         {accountModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+          <div
+            onClick={() => !savingAccount && setAccountModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+            >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600">
@@ -811,8 +828,16 @@ const Layout = ({ children }) => {
         )}
 
         {passwordModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs">
-            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+          <div
+            onClick={() => !savingPwd && setPasswordModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+            >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">

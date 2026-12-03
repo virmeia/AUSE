@@ -42,10 +42,13 @@ const getAllTechnicians = async (req, res) => {
 const createTechnician = async (req, res) => {
   try {
     const { full_name, email, phone_number, phone, password, specialty } = req.body;
-    const contactNumber = phone_number || phone || '';
+    const contactNumber = (phone_number || phone || '').trim();
 
     if (!full_name || !email || !password) {
       return res.status(400).json({ message: 'Full name, email, and password are required.' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ message: 'Temporary password must be at least 6 characters.' });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -54,13 +57,15 @@ const createTechnician = async (req, res) => {
       [normalizedEmail]
     );
     if (existing.length > 0) {
-      return res.status(409).json({ message: 'Email is already registered.' });
+      return res.status(409).json({
+        message: `The email "${normalizedEmail}" is already registered in the system.`,
+      });
     }
 
     const hashed = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      `INSERT INTO users (full_name, email, phone_number, password_hash, role, specialty, is_available, duty_status)
-       VALUES (?, ?, ?, ?, 'technician', ?, 1, 'On Duty')`,
+      `INSERT INTO users (full_name, email, phone_number, password_hash, role, specialty, default_address, is_available, duty_status)
+       VALUES (?, ?, ?, ?, 'technician', ?, '', 1, 'On Duty')`,
       [full_name.trim(), normalizedEmail, contactNumber, hashed, specialty || 'General Appliances']
     );
 
@@ -77,11 +82,71 @@ const createTechnician = async (req, res) => {
     });
   } catch (err) {
     console.error('Create technician error:', err);
-    res.status(500).json({ message: 'Failed to create technician.' });
+    res.status(500).json({
+      message: err.sqlMessage || err.message || 'Failed to create technician.',
+    });
   }
 };
 
-// @desc    Admin activates or deactivates a technician account (blocks deactivation if active jobs exist)
+// @desc    Admin edits a technician's profile details (name, email, phone, specialty)
+// @route   PUT /api/admin/technicians/:id
+// @access  Private (Admin)
+const updateTechnician = async (req, res) => {
+  try {
+    const techId = req.params.id;
+    const { full_name, email, phone_number, specialty } = req.body;
+
+    if (!full_name || !email) {
+      return res.status(400).json({ message: 'Full name and email are required.' });
+    }
+
+    const [[tech]] = await pool.query(
+      "SELECT user_id, full_name FROM users WHERE user_id = ? AND role = 'technician'",
+      [techId]
+    );
+    if (!tech) {
+      return res.status(404).json({ message: 'Technician not found.' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const [duplicate] = await pool.query(
+      'SELECT user_id FROM users WHERE LOWER(TRIM(email)) = ? AND user_id != ?',
+      [normalizedEmail, techId]
+    );
+    if (duplicate.length > 0) {
+      return res.status(409).json({
+        message: `The email "${normalizedEmail}" is already used by another account.`,
+      });
+    }
+
+    await pool.query(
+      `UPDATE users
+       SET full_name = ?, email = ?, phone_number = ?, specialty = ?
+       WHERE user_id = ? AND role = 'technician'`,
+      [
+        full_name.trim(),
+        normalizedEmail,
+        (phone_number || '').trim(),
+        specialty || 'General Appliances',
+        techId,
+      ]
+    );
+
+    await logActivity(
+      req.user.user_id,
+      'Technician Updated',
+      'Technicians',
+      `Updated profile details for technician ${full_name.trim()} (${specialty || 'General Appliances'}).`
+    );
+
+    res.json({ message: 'Technician details updated successfully.' });
+  } catch (err) {
+    console.error('Update technician error:', err);
+    res.status(500).json({ message: err.sqlMessage || 'Failed to update technician details.' });
+  }
+};
+
+// @desc    Admin activates or deactivates a technician account
 // @route   PUT /api/admin/technicians/:id/status
 // @access  Private (Admin)
 const toggleTechnicianStatus = async (req, res) => {
@@ -173,6 +238,22 @@ const assignTechnician = async (req, res) => {
       return res.status(400).json({ message: 'Technician and scheduled date are required.' });
     }
 
+    // Validate date & time slot are not in the past
+    const now = new Date();
+    const todayLocal = now.toLocaleDateString('en-CA');
+    if (scheduled_date < todayLocal) {
+      return res.status(400).json({ message: 'Scheduled date cannot be in the past.' });
+    }
+    const requestedRange = parseTimeRange(timeSlot);
+    if (scheduled_date === todayLocal && requestedRange) {
+      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+      if (currentMinutes >= requestedRange[0]) {
+        return res.status(400).json({
+          message: `The ${timeSlot} arrival window has already passed for today. Please choose a later slot or future date.`,
+        });
+      }
+    }
+
     const [[techRow]] = await pool.query(
       "SELECT full_name, is_available FROM users WHERE user_id = ? AND role = 'technician'",
       [technician_id]
@@ -195,7 +276,6 @@ const assignTechnician = async (req, res) => {
       [technician_id, scheduled_date, requestId]
     );
 
-    const requestedRange = parseTimeRange(timeSlot);
     const conflict = existingBookings.find((b) => {
       if ((b.scheduled_time || '').trim().toLowerCase() === timeSlot.trim().toLowerCase()) {
         return true;
@@ -227,6 +307,7 @@ const assignTechnician = async (req, res) => {
            scheduled_date = ?,
            scheduled_time = ?,
            status = 'Scheduled',
+           reminder_24h_sent = 0,
            admin_remarks = CASE WHEN ? IS NOT NULL AND ? != '' THEN CONCAT('Rescheduled: ', ?) ELSE admin_remarks END
        WHERE request_id = ?`,
       [
@@ -244,12 +325,13 @@ const assignTechnician = async (req, res) => {
       const actionTitle = isReschedule
         ? 'Home-Service Visit Rescheduled'
         : 'Technician Assigned & Scheduled';
-      const actionMsg = isReschedule
-        ? `Your ${prevTicket.appliance_type} repair (#${requestId}) was moved to ${scheduled_date} (${timeSlot}) with ${techRow.full_name}. Reason: ${reschedule_reason}.`
-        : `Your ${prevTicket.appliance_type} repair (#${requestId}) is scheduled for ${scheduled_date} (${timeSlot}) with ${techRow.full_name}.`;
+      // Customer-friendly notification without internal ticket ID
+      const customerMsg = isReschedule
+        ? `Your ${prevTicket.appliance_type} repair visit was moved to ${scheduled_date} (${timeSlot}) with ${techRow.full_name}. Reason: ${reschedule_reason}.`
+        : `Your ${prevTicket.appliance_type} repair visit is scheduled for ${scheduled_date} (${timeSlot}) with ${techRow.full_name}.`;
 
-      await createNotification(prevTicket.customer_id, requestId, actionTitle, actionMsg);
-      sendUserEmail(pool, prevTicket.customer_id, `AUSE ${actionTitle} — Ticket #${requestId}`, actionMsg);
+      await createNotification(prevTicket.customer_id, requestId, actionTitle, customerMsg);
+      sendUserEmail(pool, prevTicket.customer_id, `AUSE ${actionTitle} — ${prevTicket.appliance_type}`, customerMsg);
 
       await createNotification(
         technician_id,
@@ -333,7 +415,7 @@ const getMyJobs = async (req, res) => {
   }
 };
 
-// @desc    Technician toggles own On-Duty / Off-Duty shift status (does NOT deactivate account)
+// @desc    Technician toggles own On-Duty / Off-Duty shift status
 // @route   PUT /api/technician/duty-status
 // @access  Private (Technician)
 const toggleDutyStatus = async (req, res) => {
@@ -402,7 +484,7 @@ const startJob = async (req, res) => {
       ticket.customer_id,
       ticket.request_id,
       'Technician On-Site — Repair In Progress',
-      `Your technician has started working on your ${ticket.appliance_type} (#${ticket.request_id}).`
+      `Your technician has arrived and started working on your ${ticket.appliance_type}.`
     );
 
     await logActivity(
@@ -520,13 +602,13 @@ const completeJob = async (req, res) => {
       ticket.customer_id,
       req.params.id,
       'Repair Completed (30-Day Warranty Active)',
-      `Your ${ticket.appliance_type} repair (#${req.params.id}) is Completed. Your 30-day service warranty is now active.`
+      `Your ${ticket.appliance_type} repair is Completed! Your 30-day service warranty is now active.`
     );
     sendUserEmail(
       pool,
       ticket.customer_id,
-      `AUSE Repair Completed — Ticket #${req.params.id}`,
-      `Your ${ticket.appliance_type} repair (#${req.params.id}) has been completed! Your 30-day workmanship warranty is now active. You can download your Official Receipt and leave a review in your AUSE Customer Portal.`
+      `AUSE Repair Completed — ${ticket.appliance_type}`,
+      `Your ${ticket.appliance_type} repair has been completed! Your 30-day workmanship warranty is now active. You can download your Official Receipt and leave a review in your AUSE Customer Portal.`
     );
 
     await logActivity(
@@ -609,7 +691,7 @@ const getMyHistory = async (req, res) => {
   }
 };
 
-// @desc    Admin views a specific technician's active & completed repairs (for review/reassignment)
+// @desc    Admin views a specific technician's active & completed repairs
 // @route   GET /api/admin/technicians/:id/jobs
 // @access  Private (Admin)
 const getTechnicianJobs = async (req, res) => {
@@ -737,14 +819,14 @@ const submitFieldQuote = async (req, res) => {
       ticket.customer_id,
       req.params.id,
       'Updated On-Site Repair Quote (With Proof)',
-      `Your technician uploaded inspection proof and updated the quote for your ${ticket.appliance_type} (#${req.params.id}) to ₱${totalCost.toLocaleString()}. Please review and approve.`
+      `Your technician uploaded inspection proof and updated the quote for your ${ticket.appliance_type} to ₱${totalCost.toLocaleString()}. Please review and approve.`
     );
 
     sendUserEmail(
       pool,
       ticket.customer_id,
-      `AUSE Updated Repair Quote — Ticket #${req.params.id}`,
-      `Following on-site inspection of your ${ticket.appliance_type} (#${req.params.id}), your technician uploaded diagnostic proof and submitted an updated quotation totaling ₱${totalCost.toLocaleString()}. Please open your AUSE Customer Portal to review the findings and approve the repair.`
+      `AUSE Updated Repair Quote — ${ticket.appliance_type}`,
+      `Following on-site inspection of your ${ticket.appliance_type}, your technician uploaded diagnostic proof and submitted an updated quotation totaling ₱${totalCost.toLocaleString()}. Please open your AUSE Customer Portal to review the findings and approve the repair.`
     );
 
     await logActivity(
@@ -770,6 +852,7 @@ const submitFieldQuote = async (req, res) => {
 module.exports = {
   getAllTechnicians,
   createTechnician,
+  updateTechnician,
   toggleTechnicianStatus,
   getTechnicianJobs,
   assignTechnician,

@@ -24,11 +24,16 @@ const ensureColumn = async (table, column, definition) => {
 
 const verifyDatabaseSchema = async () => {
   try {
+    await ensureColumn('repair_requests', 'preferred_time', 'VARCHAR(50) NULL');
     await ensureColumn('repair_requests', 'after_photo', 'VARCHAR(255) NULL');
     await ensureColumn('repair_requests', 'customer_signature', 'LONGTEXT NULL');
     await ensureColumn('repair_requests', 'completed_at', 'DATETIME NULL');
     await ensureColumn('repair_requests', 'warranty_expires_at', 'DATETIME NULL');
     await ensureColumn('repair_requests', 'warranty_claim_of', 'INT NULL');
+    await ensureColumn('repair_requests', 'reminder_24h_sent', 'TINYINT(1) NOT NULL DEFAULT 0');
+    await ensureColumn('users', 'specialty', 'VARCHAR(100) NULL');
+    await ensureColumn('users', 'is_available', 'TINYINT(1) NOT NULL DEFAULT 1');
+    await ensureColumn('users', 'duty_status', "VARCHAR(20) NOT NULL DEFAULT 'On Duty'");
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS reviews (

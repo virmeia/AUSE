@@ -23,11 +23,11 @@ const formatPHP = (amount) =>
   }).format(Number(amount || 0));
 
 const APPLIANCE_COLORS = [
-  'bg-blue-700',
-  'bg-blue-600',
-  'bg-blue-500',
-  'bg-sky-500',
-  'bg-cyan-500',
+  'bg-linear-to-r from-blue-700 to-blue-600',
+  'bg-linear-to-r from-blue-600 to-blue-500',
+  'bg-linear-to-r from-blue-500 to-sky-400',
+  'bg-linear-to-r from-sky-500 to-cyan-400',
+  'bg-linear-to-r from-cyan-500 to-cyan-400',
 ];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -54,8 +54,8 @@ const AdminDashboard = () => {
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState(null);
 
   useEffect(() => {
-    const loadData = async () => {
-      setLoading(true);
+    const loadData = async ({ silent = false } = {}) => {
+      if (!silent) setLoading(true);
       try {
         const [reqRes, payRes, techRes] = await Promise.all([
           api.get('/requests'),
@@ -81,14 +81,23 @@ const AdminDashboard = () => {
         setPayments(payList);
         setTechnicians(techList);
       } catch (err) {
-        console.error('Error syncing dashboard data:', err);
+        if (!silent) console.error('Error syncing dashboard data:', err);
       } finally {
-        setLoading(false);
-        requestAnimationFrame(() => setAnimateCharts(true));
+        if (!silent) {
+          setLoading(false);
+          requestAnimationFrame(() => setAnimateCharts(true));
+        }
       }
     };
 
     loadData();
+    const timer = setInterval(() => loadData({ silent: true }), 20000);
+    const onFocus = () => loadData({ silent: true });
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const totalRevenue = payments.reduce(
@@ -260,7 +269,7 @@ const AdminDashboard = () => {
       iconBg: 'bg-cyan-500 shadow-cyan-500/20',
       subColor: 'text-cyan-600',
       ringHover: 'hover:border-cyan-300',
-      to: '/admin/requests',
+      to: '/admin/reports',
     },
     {
       label: 'Active & Pending',
@@ -280,7 +289,7 @@ const AdminDashboard = () => {
       iconBg: 'bg-emerald-500 shadow-emerald-500/20',
       subColor: 'text-emerald-600',
       ringHover: 'hover:border-emerald-300',
-      to: '/admin/requests',
+      to: '/admin/requests?status=Completed',
     },
   ];
 
@@ -320,20 +329,20 @@ const AdminDashboard = () => {
                 key={card.label}
                 to={card.to}
                 style={{ transitionDelay: `${idx * 75}ms` }}
-                className={`group flex items-center justify-between rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-md ${
+                className={`group flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-md ${
                   card.ringHover
                 } ${
                   animateCharts ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
                 }`}
               >
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-xs font-semibold text-slate-500">
                     {card.label}
                   </p>
                   <p className="mt-1.5 text-xl font-extrabold text-slate-950">
                     {loading ? '—' : card.value}
                   </p>
-                  <p className={`mt-1 inline-flex items-center gap-1 text-[11px] font-semibold ${card.subColor}`}>
+                  <p className={`mt-1 inline-flex items-center gap-1 text-xs font-semibold ${card.subColor}`}>
                     {card.sub}
                     <ArrowUpRight className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
                   </p>
@@ -353,7 +362,7 @@ const AdminDashboard = () => {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div
             style={{ transitionDelay: '240ms' }}
-            className={`rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out lg:col-span-7 ${
+            className={`rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out min-w-0 lg:col-span-7 ${
               animateCharts ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
             }`}
           >
@@ -362,17 +371,17 @@ const AdminDashboard = () => {
                 <h3 className="text-sm font-extrabold text-slate-950">
                   Monthly Revenue Collection
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   Verified service fees collected per month
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <span className="hidden items-center gap-1.5 text-[11px] font-bold text-blue-700 sm:inline-flex">
-                  <span className="h-2 w-2 rounded-full bg-blue-600" />
+                <span className="hidden items-center gap-1.5 text-xs font-bold text-blue-700 sm:inline-flex">
+                  <span className="h-2.5 w-2.5 rounded-full bg-linear-to-t from-blue-700 to-blue-500" />
                   Peak Month
                 </span>
-                <span className="hidden items-center gap-1.5 text-[11px] font-bold text-cyan-600 sm:inline-flex">
-                  <span className="h-2 w-2 rounded-full bg-cyan-500" />
+                <span className="hidden items-center gap-1.5 text-xs font-bold text-cyan-600 sm:inline-flex">
+                  <span className="h-2.5 w-2.5 rounded-full bg-linear-to-t from-cyan-500 to-cyan-400" />
                   Settled PHP
                 </span>
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
@@ -383,7 +392,10 @@ const AdminDashboard = () => {
 
             <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:p-5">
               {monthlyRevenue.length > 0 ? (
-                <div className="relative flex h-52 min-w-115 items-end justify-between gap-2.5 border-b border-slate-200 pt-7 pb-1">
+                <div
+                  style={{ minWidth: `${monthlyRevenue.length * 52}px` }}
+                  className="relative flex h-52 items-end justify-between gap-2.5 border-b border-slate-200 pt-7 pb-1"
+                >
                   <div className="pointer-events-none absolute inset-x-0 top-7 bottom-8 flex flex-col justify-between">
                     <div className="border-b border-dashed border-slate-200" />
                     <div className="border-b border-dashed border-slate-200" />
@@ -400,10 +412,10 @@ const AdminDashboard = () => {
                     return (
                       <div
                         key={item.month || idx}
-                        className="group relative z-10 flex h-full min-w-9 flex-1 flex-col items-center justify-end gap-2"
+                        className="group relative z-10 flex h-full min-w-10 flex-1 flex-col items-center justify-end gap-2"
                       >
                         <span
-                          className={`text-[10px] font-extrabold tracking-tight transition-transform duration-200 group-hover:-translate-y-0.5 ${
+                          className={`text-xs font-extrabold tracking-tight transition-transform duration-200 group-hover:-translate-y-0.5 ${
                             isPeak
                               ? 'text-blue-700'
                               : 'text-slate-600 group-hover:text-cyan-600'
@@ -419,16 +431,16 @@ const AdminDashboard = () => {
                               transitionDelay: `${idx * 45}ms`,
                             }}
                             title={`${item.month}: ${formatPHP(val)}`}
-                            className={`w-full max-w-7 rounded-t-lg transition-all duration-700 ease-out ${
+                            className={`w-full max-w-7 rounded-t-lg transition-all duration-700 ease-out group-hover:brightness-110 ${
                               isPeak
-                                ? 'bg-blue-600 shadow-xs shadow-blue-600/20 group-hover:bg-blue-700'
-                                : 'bg-cyan-500/85 group-hover:bg-cyan-500'
+                                ? 'bg-linear-to-t from-blue-700 to-blue-500 shadow-xs shadow-blue-600/20'
+                                : 'bg-linear-to-t from-cyan-500 to-cyan-400'
                             }`}
                           />
                         </div>
 
                         <span
-                          className={`text-[11px] font-bold transition-colors ${
+                          className={`text-xs font-bold transition-colors ${
                             isPeak
                               ? 'text-blue-700'
                               : 'text-slate-500 group-hover:text-cyan-700'
@@ -441,7 +453,7 @@ const AdminDashboard = () => {
                   })}
                 </div>
               ) : (
-                <div className="flex h-52 items-center justify-center text-xs text-slate-400">
+                <div className="flex h-52 items-center justify-center text-xs text-slate-500">
                   No payment records logged yet.
                 </div>
               )}
@@ -450,7 +462,7 @@ const AdminDashboard = () => {
 
           <div
             style={{ transitionDelay: '300ms' }}
-            className={`flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out lg:col-span-5 ${
+            className={`flex min-w-0 flex-col justify-between rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-500 ease-out lg:col-span-5 ${
               animateCharts ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
             }`}
           >
@@ -460,7 +472,7 @@ const AdminDashboard = () => {
                   <h3 className="text-sm font-extrabold text-slate-950">
                     Requests by Appliance
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500">
                     Service demand across household units
                   </p>
                 </div>
@@ -500,7 +512,7 @@ const AdminDashboard = () => {
                     );
                   })
                 ) : (
-                  <p className="py-10 text-center text-xs text-slate-400">
+                  <p className="py-10 text-center text-xs text-slate-500">
                     No repair requests submitted yet.
                   </p>
                 )}
@@ -539,7 +551,7 @@ const AdminDashboard = () => {
               </p>
             </div>
 
-            <div className="flex items-center gap-5 text-xs font-bold text-slate-800">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-bold text-slate-800">
               <span className="inline-flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
                 Logged Requests
@@ -589,7 +601,7 @@ const AdminDashboard = () => {
                       x={padL - 10}
                       y={y + 3}
                       textAnchor="end"
-                      className="fill-slate-400 text-[10px] font-semibold"
+                      className="fill-slate-400 text-xs font-semibold"
                     >
                       {tickVal}
                     </text>
@@ -637,6 +649,7 @@ const AdminDashboard = () => {
                     key={yearlyWaveData[idx].month}
                     className="cursor-pointer"
                     onMouseEnter={() => setHoveredMonthIdx(idx)}
+                    onClick={() => setHoveredMonthIdx(idx)}
                   >
                     <rect
                       x={pt.x - colWidth / 2}
@@ -674,7 +687,7 @@ const AdminDashboard = () => {
                       x={pt.x}
                       y={svgH - 4}
                       textAnchor="middle"
-                      className={`text-[10px] font-bold transition-colors ${
+                      className={`text-xs font-bold transition-colors ${
                         isHovered ? 'fill-blue-900' : 'fill-slate-500'
                       }`}
                     >
@@ -738,13 +751,13 @@ const AdminDashboard = () => {
           }`}
         >
           {/* Recent Repair Requests Table */}
-          <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm lg:col-span-7">
+          <div className="min-w-0 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm lg:col-span-7">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h3 className="text-base font-extrabold text-slate-950">
                   Recent Service Requests
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   Latest incoming appliance tickets requiring diagnosis or scheduling
                 </p>
               </div>
@@ -759,7 +772,7 @@ const AdminDashboard = () => {
             <div className="mt-3 overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-slate-100 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  <tr className="border-b border-slate-100 text-xs font-bold text-slate-500">
                     <th className="py-3 pr-3">Ticket</th>
                     <th className="px-3 py-3">Customer</th>
                     <th className="px-3 py-3">Appliance</th>
@@ -770,13 +783,13 @@ const AdminDashboard = () => {
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {loading ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                      <td colSpan={5} className="py-8 text-center text-slate-500">
                         Syncing dashboard records...
                       </td>
                     </tr>
                   ) : requests.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                      <td colSpan={5} className="py-8 text-center text-slate-500">
                         No repair requests found.
                       </td>
                     </tr>
@@ -810,14 +823,14 @@ const AdminDashboard = () => {
           </div>
 
           {/* Technician Workload & Dispatch Ranking Table */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-6 shadow-sm lg:col-span-5">
+          <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-100 bg-white p-6 shadow-sm lg:col-span-5">
             <div>
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
                   <h3 className="text-base font-extrabold text-slate-950">
                     Technician Dispatch Readiness
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500">
                     Ranked by lowest active workload &amp; completed track record
                   </p>
                 </div>
@@ -829,7 +842,7 @@ const AdminDashboard = () => {
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-slate-100 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-slate-100 text-xs font-bold text-slate-500">
                       <th className="py-3 pr-2">Technician</th>
                       <th className="px-2 py-3 text-center">Active</th>
                       <th className="px-2 py-3 text-center">Done</th>
@@ -839,13 +852,13 @@ const AdminDashboard = () => {
                   <tbody className="divide-y divide-slate-100 text-xs">
                     {loading ? (
                       <tr>
-                        <td colSpan={4} className="py-8 text-center text-slate-400">
+                        <td colSpan={4} className="py-8 text-center text-slate-500">
                           Loading technicians...
                         </td>
                       </tr>
                     ) : technicianStats.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="py-8 text-center text-slate-400">
+                        <td colSpan={4} className="py-8 text-center text-slate-500">
                           No technicians registered yet.
                         </td>
                       </tr>
@@ -863,12 +876,12 @@ const AdminDashboard = () => {
                                   {tech.name}
                                 </span>
                                 {isRecommended && (
-                                  <span className="rounded-md bg-cyan-50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-cyan-700">
+                                  <span className="rounded-md bg-cyan-50 px-1.5 py-0.5 text-xs font-bold text-cyan-700">
                                     Best Pick
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-slate-400">{tech.specialty}</p>
+                              <p className="text-xs text-slate-500">{tech.specialty}</p>
                             </td>
 
                             <td className="px-2 py-3 text-center font-extrabold text-blue-600">
@@ -881,7 +894,7 @@ const AdminDashboard = () => {
 
                             <td className="pl-2 py-3 text-right">
                               <span
-                                className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
                                   tech.activeCount === 0
                                     ? 'bg-emerald-50 text-emerald-700'
                                     : tech.activeCount <= 2
