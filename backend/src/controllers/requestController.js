@@ -289,12 +289,13 @@ const getRequestById = async (req, res) => {
   }
 };
 
-// @desc    Admin approves, rejects, or updates general status (In Progress / Completed)
+// @desc    Admin or assigned Technician updates status (Approved / Rejected / In Progress / Missed / Completed)
 // @route   PUT /api/requests/:id/status
-// @access  Private (Admin)
+// @access  Private (Admin or Assigned Technician)
 const updateRequestStatus = async (req, res) => {
-  const { status, admin_remarks } = req.body;
-  const allowedStatuses = ['Approved', 'Rejected', 'In Progress', 'Completed'];
+  const { status, admin_remarks, remarks } = req.body;
+  const note = (remarks || admin_remarks || '').trim();
+  const allowedStatuses = ['Approved', 'Rejected', 'In Progress', 'Missed', 'Completed'];
 
   if (!allowedStatuses.includes(status)) {
     return res.status(400).json({ message: 'Invalid status update.' });
@@ -310,6 +311,28 @@ const updateRequestStatus = async (req, res) => {
     }
 
     const ticket = existing[0];
+
+    // Role & ownership enforcement
+    if (req.user.role === 'technician') {
+      if (ticket.technician_id !== req.user.user_id) {
+        return res.status(403).json({ message: 'You are not assigned to this repair ticket.' });
+      }
+      if (status !== 'Missed') {
+        return res.status(403).json({ message: 'Technicians can only mark scheduled visits as Missed here.' });
+      }
+      if (!['Scheduled', 'In Progress'].includes(ticket.status)) {
+        return res.status(400).json({ message: 'Only Scheduled or In Progress visits can be marked as Missed.' });
+      }
+    } else if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+
+    // Require reason when marking a visit as Missed
+    if (status === 'Missed' && !note) {
+      return res.status(400).json({
+        message: 'Please provide a reason why the visit was missed.',
+      });
+    }
 
     // Lock 'Completed' until full payment is recorded in payments table
     if (status === 'Completed') {
@@ -332,6 +355,11 @@ const updateRequestStatus = async (req, res) => {
       }
     }
 
+    const formattedRemark =
+      status === 'Missed'
+        ? `Missed Visit (${req.user.role}): ${note}`
+        : note || null;
+
     await pool.query(
       `UPDATE repair_requests
        SET status = ?,
@@ -339,24 +367,55 @@ const updateRequestStatus = async (req, res) => {
            completed_at = CASE WHEN ? = 'Completed' THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
            warranty_expires_at = CASE WHEN ? = 'Completed' THEN COALESCE(warranty_expires_at, DATE_ADD(NOW(), INTERVAL 30 DAY)) ELSE warranty_expires_at END
        WHERE request_id = ?`,
-      [status, admin_remarks || null, status, status, req.params.id]
+      [status, formattedRemark, status, status, req.params.id]
     );
 
-    await createNotification(
-      ticket.customer_id,
-      ticket.request_id,
-      `Repair Request ${status}`,
-      `Your ${ticket.appliance_type} repair request is now marked as ${status}.`
-    );
+    if (status === 'Missed') {
+      await createNotification(
+        ticket.customer_id,
+        ticket.request_id,
+        'Home-Service Visit Missed',
+        `Your scheduled visit for ${ticket.appliance_type} could not push through (${note}). Our admin team will assign a new schedule shortly.`
+      );
+
+      sendUserEmailAsync(
+        pool,
+        ticket.customer_id,
+        `AUSE Visit Update — ${ticket.appliance_type}`,
+        `Your scheduled technician visit for ${ticket.appliance_type} (Ticket #${ticket.request_id}) was marked as Missed (${note}). Our team will reach out with a new schedule shortly.`
+      );
+
+      const [admins] = await pool.query("SELECT user_id FROM users WHERE role = 'admin'");
+      for (const admin of admins) {
+        await createNotification(
+          admin.user_id,
+          ticket.request_id,
+          'Missed Technician Visit',
+          `Ticket #${ticket.request_id} (${ticket.appliance_type}) was marked as Missed (${note}). Please reschedule the visit.`
+        );
+      }
+    } else {
+      await createNotification(
+        ticket.customer_id,
+        ticket.request_id,
+        `Repair Request ${status}`,
+        `Your ${ticket.appliance_type} repair request is now marked as ${status}.`
+      );
+    }
 
     await logActivity(
       req.user.user_id,
       `Status Updated to ${status}`,
       'Repair Requests',
-      `Ticket #${req.params.id} (${ticket.appliance_type}) marked as ${status}.`
+      `Ticket #${req.params.id} (${ticket.appliance_type}) marked as ${status}.${note ? ` Reason: ${note}` : ''}`
     );
 
-    res.json({ message: `Request status updated to ${status}.` });
+    res.json({
+      message:
+        status === 'Missed'
+          ? 'Visit marked as Missed. Admin has been notified to reschedule.'
+          : `Request status updated to ${status}.`,
+    });
   } catch (error) {
     console.error('Update Status Error:', error);
     res.status(500).json({ message: 'Server error updating request status.' });

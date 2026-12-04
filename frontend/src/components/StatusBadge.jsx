@@ -7,6 +7,7 @@ const STATUS_STYLES = {
   'Quote Rejected': 'bg-orange-50 text-orange-700 border-orange-200',
   Scheduled: 'bg-sky-50 text-sky-700 border-sky-200',
   'In Progress': 'bg-cyan-50 text-cyan-700 border-cyan-300',
+  Missed: 'bg-rose-50 text-rose-700 border-rose-200 ring-1 ring-rose-500/20',
   Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   Cancelled: 'bg-rose-50 text-rose-600 border-rose-200',
   Rejected: 'bg-red-50 text-red-700 border-red-200',

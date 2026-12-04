@@ -28,7 +28,7 @@ router.post('/:id/claim-warranty', protect, claimWarranty);
 
 // Admin routes
 router.get('/', protect, adminOnly, getAllRequests);
-router.put('/:id/status', protect, adminOnly, updateRequestStatus);
+router.put('/:id/status', protect, updateRequestStatus);
 router.put('/:id/quote', protect, adminOnly, submitDiagnosisQuote);
 router.put('/:id/schedule', protect, adminOnly, scheduleVisit);
 router.put('/:id/cancel', protect, cancelRequest);

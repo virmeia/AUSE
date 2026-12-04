@@ -396,6 +396,7 @@ const ManageRequests = () => {
                     <option value="Quote Rejected">Quote Rejected</option>
                     <option value="Scheduled">Scheduled</option>
                     <option value="In Progress">In Progress</option>
+                    <option value="Missed">Missed</option>
                   </>
                 ) : (
                   <>
@@ -474,7 +475,7 @@ const ManageRequests = () => {
                     const isAlreadyScheduled = ['Scheduled', 'In Progress'].includes(
                       req.status
                     );
-
+                    const isMissed = req.status === 'Missed';
                     const noteSnippet =
                       req.technician_notes || req.admin_remarks || req.problem_description;
 
@@ -688,6 +689,19 @@ const ManageRequests = () => {
                                       </button>
                                     )}
                                   </>
+                                )}
+                                {isMissed && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDispatchState({ request: req, isReschedule: true })
+                                    }
+                                    title="Assign a new date, time slot, or technician"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-rose-700"
+                                  >
+                                    <CalendarClock className="h-3.5 w-3.5" />
+                                    Reschedule
+                                  </button>
                                 )}
                               </>
                             )}

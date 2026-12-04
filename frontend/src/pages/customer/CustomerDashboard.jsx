@@ -190,6 +190,7 @@ const CustomerDashboard = () => {
   const closedCount = requests.filter((r) =>
     ['Rejected', 'Quote Rejected', 'Cancelled'].includes(r.status)
   ).length;
+  const historyCount = completedCount + closedCount;
 
   const filteredRequests = requests.filter((req) => {
     if (filterStatus === 'ACTION' && req.status !== 'Quoted') return false;
@@ -199,6 +200,11 @@ const CustomerDashboard = () => {
     )
       return false;
     if (filterStatus === 'COMPLETED' && req.status !== 'Completed') return false;
+    if (
+      filterStatus === 'HISTORY' &&
+      !['Completed', 'Rejected', 'Quote Rejected', 'Cancelled'].includes(req.status)
+    )
+      return false;
     if (
       filterStatus === 'CLOSED' &&
       !['Rejected', 'Quote Rejected', 'Cancelled'].includes(req.status)
@@ -249,7 +255,7 @@ const CustomerDashboard = () => {
           <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <p className="text-sm font-semibold text-cyan-100">
-                Welcome, {firstName}
+                Welcome, {firstName}!
               </p>
               <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
                 My Home Appliance Repairs
@@ -327,17 +333,16 @@ const CustomerDashboard = () => {
           <div
             role="tablist"
             aria-label="Filter repair requests"
-            className="flex w-full gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1 lg:w-auto"
+            className="flex w-full gap-1 rounded-2xl bg-slate-100 p-1 lg:w-auto"
           >
             {[
               { key: 'ALL', label: 'All', count: totalRequests },
               { key: 'ACTIVE', label: 'Active', count: activeCount },
-              { key: 'ACTION', label: 'Needs Approval', count: actionNeededCount },
-              { key: 'COMPLETED', label: 'Completed', count: completedCount },
-              { key: 'CLOSED', label: 'Closed', count: closedCount },
+              { key: 'HISTORY', label: 'History', count: historyCount },
             ].map((tab) => {
-              const active = filterStatus === tab.key;
-              const needsAttention = tab.key === 'ACTION' && tab.count > 0;
+              // "Needs approval" is a view of Active, so Active stays highlighted for it
+              const active = filterStatus === tab.key || (tab.key === 'ACTIVE' && filterStatus === 'ACTION');
+              const needsAttention = tab.key === 'ACTIVE' && actionNeededCount > 0;
               return (
                 <button
                   key={tab.key}
@@ -345,7 +350,7 @@ const CustomerDashboard = () => {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setFilterStatus(tab.key)}
-                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${
+                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition lg:flex-none lg:px-6 ${
                     active
                       ? 'bg-white text-blue-700 shadow-sm'
                       : tab.count === 0
@@ -355,6 +360,7 @@ const CustomerDashboard = () => {
                 >
                   {tab.label}
                   <span
+                    title={needsAttention ? `${actionNeededCount} quotation(s) waiting for your approval` : undefined}
                     className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-xs font-extrabold ${
                       needsAttention
                         ? 'bg-amber-100 text-amber-700'
@@ -392,6 +398,19 @@ const CustomerDashboard = () => {
             )}
           </div>
         </div>
+
+        {filterStatus === 'ACTION' && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+            <span>Showing only quotations waiting for your approval.</span>
+            <button
+              type="button"
+              onClick={() => setFilterStatus('ACTIVE')}
+              className="shrink-0 font-bold underline"
+            >
+              Show all active
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white">

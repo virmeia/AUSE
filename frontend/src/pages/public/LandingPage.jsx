@@ -42,7 +42,7 @@ const PAGE_CSS = `
 `;
 
 const inputCls =
-  'w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15 sm:text-sm';
+  'w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15';
 
 /* ── Subtle Fade-Up Scroll Animation ───────────────────────────── */
 const Reveal = ({ children, delay = 0, className = '' }) => {

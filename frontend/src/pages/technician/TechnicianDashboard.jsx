@@ -5,6 +5,7 @@ import {
   MapPin,
   Phone,
   Calendar,
+  CalendarX2,
   CheckCircle2,
   Play,
   Navigation,
@@ -48,6 +49,10 @@ const TechnicianDashboard = () => {
 
   const [quoteTarget, setQuoteTarget] = useState(null);
   const [completeTarget, setCompleteTarget] = useState(null);
+
+  const [missedTarget, setMissedTarget] = useState(null);
+  const [missedReason, setMissedReason] = useState('Customer unavailable on-site');
+  const [submittingMissed, setSubmittingMissed] = useState(false);
 
   const fetchJobs = async () => {
     setLoading(true);
@@ -95,6 +100,25 @@ const TechnicianDashboard = () => {
       toast.error(err.response?.data?.message || 'Could not start visit.');
     } finally {
       setStartingId(null);
+    }
+  };
+
+  const handleMarkMissed = async (e) => {
+    e.preventDefault();
+    if (!missedTarget || !missedReason.trim()) return;
+    setSubmittingMissed(true);
+    try {
+      const { data } = await api.put(`/requests/${missedTarget.request_id}/status`, {
+        status: 'Missed',
+        remarks: missedReason.trim(),
+      });
+      toast.success(data?.message || 'Visit marked as Missed.');
+      setMissedTarget(null);
+      fetchJobs();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not mark visit as Missed.');
+    } finally {
+      setSubmittingMissed(false);
     }
   };
 
@@ -241,19 +265,22 @@ const TechnicianDashboard = () => {
                       : 'border-slate-200/90'
                   }`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                    <div className="flex items-center gap-3.5">
+                  <div className="border-b border-slate-100 pb-4">
+                    <div className="flex items-start gap-3.5">
                       <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ring-1 ${bg}`}>
                         <Icon className="h-6 w-6" />
                       </div>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-extrabold text-blue-600">Ticket #{job.request_id}</span>
-                          {isToday(job.scheduled_date) && (
-                            <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-xs font-extrabold text-cyan-700">TODAY</span>
-                          )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-extrabold text-blue-600">Ticket #{job.request_id}</span>
+                            {isToday(job.scheduled_date) && (
+                              <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-xs font-extrabold text-cyan-700">TODAY</span>
+                            )}
+                          </div>
+                          <StatusBadge status={job.status} />
                         </div>
-                        <h3 className="text-base font-extrabold text-slate-950">
+                        <h3 className="mt-0.5 text-base font-extrabold text-slate-950">
                           {job.appliance_type}{job.brand_model ? ` (${job.brand_model})` : ''}
                         </h3>
                         <p className="text-xs font-medium text-slate-500">
@@ -262,17 +289,21 @@ const TechnicianDashboard = () => {
                       </div>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1.5">
-                      <StatusBadge status={job.status} />
-                      {totalCost > 0 && (
-                        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                          balanceDue === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                        }`}>
-                          <CreditCard className="h-3 w-3" />
-                          {balanceDue === 0 ? `Paid (₱${totalCost.toLocaleString()})` : `Collect ₱${balanceDue.toLocaleString()}`}
+                    {totalCost > 0 && (
+                      <div
+                        className={`mt-3 flex items-center justify-between rounded-xl px-3.5 py-2 text-sm font-bold ${
+                          balanceDue === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <CreditCard className="h-4 w-4" />
+                          {balanceDue === 0 ? 'Paid in full' : 'Collect payment'}
                         </span>
-                      )}
-                    </div>
+                        <span className="text-base font-extrabold">
+                          ₱{(balanceDue === 0 ? totalCost : balanceDue).toLocaleString()}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Schedule, Phone & Maps */}
@@ -380,6 +411,20 @@ const TechnicianDashboard = () => {
 
                   {/* Bottom Action Bar */}
                   <div className="mt-4 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+                    {['Scheduled', 'In Progress'].includes(job.status) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMissedReason('Customer unavailable on-site');
+                          setMissedTarget(job);
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-100"
+                      >
+                        <CalendarX2 className="h-4 w-4" />
+                        Mark as Missed
+                      </button>
+                    )}
+
                     {(job.status === 'Scheduled' || job.status === 'Quote Approved') && (
                       <button
                         type="button"
@@ -458,6 +503,73 @@ const TechnicianDashboard = () => {
         onClose={() => setCompleteTarget(null)}
         onSuccess={fetchJobs}
       />
+
+      {missedTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-2xs">
+          <form
+            onSubmit={handleMarkMissed}
+            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
+            <h3 className="text-lg font-extrabold text-slate-950">
+              Mark Ticket #{missedTarget.request_id} as Missed
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Select or enter why this home-service visit could not push through. Admin will be notified to reschedule.
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Customer unavailable on-site',
+                  'Heavy traffic / Severe weather',
+                  'Technician emergency',
+                  'Needed replacement part unavailable',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setMissedReason(preset)}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                      missedReason === preset
+                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                rows={3}
+                required
+                value={missedReason}
+                onChange={(e) => setMissedReason(e.target.value)}
+                placeholder="Enter reason for missed visit..."
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/15"
+              />
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={submittingMissed}
+                onClick={() => setMissedTarget(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingMissed}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {submittingMissed ? 'Saving...' : 'Confirm Missed Visit'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </Layout>
   );
 };
