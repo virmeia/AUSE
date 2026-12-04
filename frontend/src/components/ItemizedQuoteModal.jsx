@@ -37,17 +37,32 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
       .catch(() => {});
   }, [request]);
 
+  useEffect(() => {
+    if (!request) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [request, saving, onClose]);
+
   if (!request) return null;
 
+  // Adds the ₱350 checkup line without wiping what the admin already typed
   const applyInspectionPreset = () => {
-    setItems([
-      {
-        item_type: 'Diagnostic Fee',
-        description: 'On-site physical checkup & diagnostics',
-        quantity: 1,
-        unit_price: 350,
-      },
-    ]);
+    setItems((prev) => {
+      const filled = prev.filter((r) => r.description?.trim() || Number(r.unit_price) > 0);
+      if (filled.some((r) => r.item_type === 'Diagnostic Fee')) return prev;
+      return [
+        ...filled,
+        {
+          item_type: 'Diagnostic Fee',
+          description: 'On-site physical checkup & diagnostics',
+          quantity: 1,
+          unit_price: 350,
+        },
+      ];
+    });
     if (!adminNotes.trim()) {
       setAdminNotes(
         'Requires on-site physical inspection by our technician. Final repair scope and parts cost will be confirmed upon checkup.'
@@ -111,6 +126,8 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
         className="my-auto w-full max-w-2xl rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl sm:p-7"
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -130,6 +147,7 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
           >
             <X className="h-5 w-5" />
@@ -151,9 +169,10 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
                 className="grid grid-cols-12 items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-2"
               >
                 <select
+                  aria-label="Item type"
                   value={item.item_type}
                   onChange={(e) => updateRow(idx, 'item_type', e.target.value)}
-                  className="col-span-3 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 sm:col-span-2"
+                  className="col-span-3 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 sm:col-span-2"
                 >
                   <option value="Labor">Labor</option>
                   <option value="Part">Part</option>
@@ -164,19 +183,21 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
                 <input
                   type="text"
                   required
+                  aria-label="Description"
                   placeholder="Description (e.g. Dual Run Capacitor)"
                   value={item.description}
                   onChange={(e) => updateRow(idx, 'description', e.target.value)}
-                  className="col-span-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 sm:col-span-6"
+                  className="col-span-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 sm:col-span-6"
                 />
 
                 <input
                   type="number"
                   min="1"
                   required
+                  aria-label="Quantity"
                   value={item.quantity}
                   onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
-                  className="col-span-4 rounded-xl border border-slate-200 bg-white px-2 py-2 text-center text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 sm:col-span-1"
+                  className="col-span-4 rounded-xl border border-slate-200 bg-white px-2 py-2 text-center text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 sm:col-span-1"
                 />
 
                 <input
@@ -184,15 +205,17 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
                   min="0"
                   step="0.01"
                   required
+                  aria-label="Unit price"
                   placeholder="₱ Price"
                   value={item.unit_price}
                   onChange={(e) => updateRow(idx, 'unit_price', e.target.value)}
-                  className="col-span-6 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-right text-xs font-bold text-slate-900 outline-none focus:border-blue-600 sm:col-span-2"
+                  className="col-span-6 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-right text-xs font-bold text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 sm:col-span-2"
                 />
 
                 <button
                   type="button"
                   onClick={() => removeRow(idx)}
+                  aria-label="Remove line item"
                   disabled={items.length === 1}
                   className="col-span-2 flex justify-center text-slate-400 hover:text-rose-600 disabled:opacity-30 sm:col-span-1"
                 >
@@ -232,15 +255,16 @@ const ItemizedQuoteModal = ({ request, onClose, onSaved }) => {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <label htmlFor="quote-notes" className="mb-1.5 block text-xs font-semibold text-slate-600">
               Diagnosis Notes for Customer
             </label>
             <textarea
+              id="quote-notes"
               rows={2}
               value={adminNotes}
               onChange={(e) => setAdminNotes(e.target.value)}
               placeholder="Explain root cause, parts needed, and warranty coverage..."
-              className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:bg-white"
             />
           </div>
 

@@ -1,4 +1,4 @@
-import { Scale, Wrench, FileDown, CheckCircle2 } from 'lucide-react';
+import { Scale, FileDown } from 'lucide-react';
 import Layout from '../../components/Layout';
 
 const DeveloperContract = () => {
@@ -33,6 +33,7 @@ const DeveloperContract = () => {
           <button
             type="button"
             onClick={() => window.print()}
+            title="Opens the print dialog. Choose Save as PDF."
             className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r from-blue-700 to-blue-500 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:from-blue-800 hover:to-blue-600"
           >
             <FileDown className="h-4 w-4" />
@@ -72,7 +73,7 @@ const DeveloperContract = () => {
 
               <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-2 print:grid-cols-2 print:gap-4 print:p-3.5 print:text-[11.5px]">
                 <div>
-                  <span className="font-bold uppercase text-slate-400">Client Organization</span>
+                  <span className="font-bold uppercase text-slate-500">Client Organization</span>
                   <p className="mt-1 text-sm font-extrabold text-slate-950 print:text-xs">
                     AUSE Home Appliance Services Corp.
                   </p>
@@ -81,7 +82,7 @@ const DeveloperContract = () => {
                   </p>
                 </div>
                 <div>
-                  <span className="font-bold uppercase text-slate-400">
+                  <span className="font-bold uppercase text-slate-500">
                     Lead System Developer
                   </span>
                   <p className="mt-1 text-sm font-extrabold text-slate-950 print:text-xs">
@@ -155,33 +156,29 @@ const DeveloperContract = () => {
             </div>
           </div>
 
-          {/* Signature Blocks Anchored at Bottom of Page */}
+          {/* Signature blocks anchored at the bottom of the page */}
           <div className="mt-8 grid grid-cols-1 gap-8 border-t border-slate-200 pt-6 sm:grid-cols-2 print:mt-6 print:grid-cols-2 print:gap-8 print:pt-5">
-            <div>
-              <p className="text-xs font-semibold uppercase text-slate-400 print:text-[11px]">
-                Authorized Client Representative:
-              </p>
-              <div className="mt-8 flex items-center gap-1.5 border-b border-slate-400 pb-1.5 font-extrabold text-slate-950 print:mt-10 print:text-sm">
-                <Wrench className="h-4 w-4 text-blue-600" />
-                Engr. Raoul V. Riego
+            {[
+              [
+                'Authorized Client Representative',
+                'Engr. Raoul V. Riego',
+                'Operations Director, AUSE Home Appliance Services Corp.',
+              ],
+              ['System Developer', 'May T. Corto', 'Lead Full-Stack Developer, AUSE System'],
+            ].map(([role, name, title]) => (
+              <div key={name}>
+                <p className="text-xs font-semibold uppercase text-slate-500 print:text-[11px]">
+                  {role}:
+                </p>
+                {/* empty space above the line for the handwritten signature */}
+                <div className="mt-10 border-b border-slate-400 print:mt-12" />
+                <p className="mt-1.5 font-extrabold text-slate-950 print:text-sm">{name}</p>
+                <p className="text-xs text-slate-500 print:text-[11px]">{title}</p>
+                <p className="mt-5 text-xs text-slate-500 print:mt-4 print:text-[11px]">
+                  Date signed: ______________________
+                </p>
               </div>
-              <p className="mt-1 text-xs text-slate-500 print:text-[11px]">
-                Operations Director, AUSE Home Appliance Services Corp.
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold uppercase text-slate-400 print:text-[11px]">
-                System Developer:
-              </p>
-              <div className="mt-8 flex items-center gap-1.5 border-b border-slate-400 pb-1.5 font-extrabold text-slate-950 print:mt-10 print:text-sm">
-                <CheckCircle2 className="h-4 w-4 text-blue-600" />
-                May T. Corto
-              </div>
-              <p className="mt-1 text-xs text-slate-500 print:text-[11px]">
-                Lead Full-Stack Developer, AUSE System
-              </p>
-            </div>
+            ))}
           </div>
         </div>
       </div>

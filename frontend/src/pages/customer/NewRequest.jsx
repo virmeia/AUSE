@@ -5,6 +5,7 @@ import {
   Wrench,
   Upload,
   Calendar,
+  Clock,
   MapPin,
   Loader2,
   Sparkles,
@@ -22,6 +23,13 @@ const FALLBACK_APPLIANCE_OPTIONS = [
   'Microwave Oven',
   'Electric Fan',
   'Other Home Appliance',
+];
+
+const PREFERRED_TIME_SLOTS = [
+  { label: '8:00 AM - 10:00 AM', startHour: 8 },
+  { label: '10:00 AM - 12:00 PM', startHour: 10 },
+  { label: '1:00 PM - 3:00 PM', startHour: 13 },
+  { label: '3:00 PM - 5:00 PM', startHour: 15 },
 ];
 
 const isOtherOption = (val = '') =>
@@ -77,11 +85,28 @@ const NewRequest = () => {
   const [problemDescription, setProblemDescription] = useState('');
   const [serviceAddress, setServiceAddress] = useState('');
   const [preferredDate, setPreferredDate] = useState('');
+  const [preferredTime, setPreferredTime] = useState('');
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [savedAppliances, setSavedAppliances] = useState([]);
   const [selectedApplianceId, setSelectedApplianceId] = useState('');
+
+  const today = new Date().toLocaleDateString('en-CA');
+
+  const isSlotPastToday = (startHour) => {
+    if (preferredDate !== today) return false;
+    return new Date().getHours() >= startHour;
+  };
+
+  useEffect(() => {
+    if (preferredDate !== today || !preferredTime) return;
+    const currentSlot = PREFERRED_TIME_SLOTS.find((s) => s.label === preferredTime);
+    if (currentSlot && isSlotPastToday(currentSlot.startHour)) {
+      const nextAvailable = PREFERRED_TIME_SLOTS.find((s) => !isSlotPastToday(s.startHour));
+      setPreferredTime(nextAvailable ? nextAvailable.label : '');
+    }
+  }, [preferredDate, today]);
 
   useEffect(() => {
     api
@@ -162,8 +187,6 @@ const NewRequest = () => {
     setBrandModel('');
   };
 
-  const today = new Date().toISOString().split('T')[0];
-
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -203,6 +226,10 @@ const NewRequest = () => {
       return toast.error('Please choose your preferred visit date.');
     }
 
+    if (!preferredTime) {
+      return toast.error('Please choose your preferred arrival window.');
+    }
+
     setSubmitting(true);
     try {
       const formData = new FormData();
@@ -211,6 +238,7 @@ const NewRequest = () => {
       formData.append('problem_description', problemDescription);
       formData.append('service_address', serviceAddress);
       formData.append('preferred_date', preferredDate);
+      formData.append('preferred_time', preferredTime);
       if (imageFile) {
         formData.append('appliance_image', imageFile);
       }
@@ -402,21 +430,58 @@ const NewRequest = () => {
             </div>
           </div>
 
-          {/* Preferred Visit Date */}
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-              Preferred Service Visit Date <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative max-w-xs">
-              <Calendar className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="date"
-                required
-                min={today}
-                value={preferredDate}
-                onChange={(e) => setPreferredDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 py-2.5 pr-3 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-              />
+          {/* Preferred Visit Date & Arrival Window */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Preferred Service Visit Date <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <Calendar className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="date"
+                  required
+                  min={today}
+                  value={preferredDate}
+                  onChange={(e) => setPreferredDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 py-2.5 pr-3 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Preferred Arrival Window <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <Clock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <select
+                  required
+                  value={preferredTime}
+                  onChange={(e) => setPreferredTime(e.target.value)}
+                  className={`w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm focus:border-blue-600 focus:outline-none ${
+                    preferredTime === '' ? 'text-slate-400' : 'text-slate-800'
+                  }`}
+                >
+                  <option value="" disabled>
+                    Select preferred window
+                  </option>
+                  {PREFERRED_TIME_SLOTS.map((slot) => {
+                    const disabled = isSlotPastToday(slot.startHour);
+                    return (
+                      <option
+                        key={slot.label}
+                        value={slot.label}
+                        disabled={disabled}
+                        className="text-slate-800"
+                      >
+                        {slot.label}
+                        {disabled ? ' (Passed)' : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
             </div>
           </div>
 

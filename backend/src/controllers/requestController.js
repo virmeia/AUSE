@@ -2,20 +2,9 @@ const pool = require('../config/db');
 const logActivity = require('../utils/activityLogger');
 const { sendUserEmailAsync } = require('../utils/mailer');
 const { streamReceiptPdf } = require('../utils/receiptPdf');
+const { createNotification } = require('../utils/notificationHelper');
 
 const RESCHEDULE_CUTOFF_HOURS = 12;
-
-// Helper: Insert an in-app notification for a user
-const createNotification = async (userId, requestId, title, message) => {
-  try {
-    await pool.query(
-      'INSERT INTO notifications (user_id, request_id, title, message) VALUES (?, ?, ?, ?)',
-      [userId, requestId, title, message]
-    );
-  } catch (err) {
-    console.error('Notification insert error:', err.message);
-  }
-};
 
 // Helper: Parse a time window like "8:00 AM - 10:00 AM" into [startMinutes, endMinutes]
 const parseTimeRange = (slot) => {
@@ -747,6 +736,8 @@ const getQuotationItems = async (req, res) => {
 // @access  Private (Admin)
 const saveQuotationItems = async (req, res) => {
   const conn = await pool.getConnection();
+  let committed = false;
+
   try {
     const { items = [], admin_remarks, admin_notes, status = 'Quoted' } = req.body;
     const requestId = req.params.id;
@@ -790,6 +781,9 @@ const saveQuotationItems = async (req, res) => {
       [requestId]
     );
 
+    await conn.commit();
+    committed = true;
+
     if (reqRow) {
       await createNotification(
         reqRow.customer_id,
@@ -812,10 +806,11 @@ const saveQuotationItems = async (req, res) => {
       `Saved itemized quotation totaling ₱${grandTotal.toLocaleString()} for Ticket #${requestId}.`
     );
 
-    await conn.commit();
     res.json({ message: 'Itemized quotation saved.', total: grandTotal });
   } catch (err) {
-    await conn.rollback();
+    if (!committed) {
+      await conn.rollback();
+    }
     console.error('Save quotation items error:', err);
     res.status(500).json({ message: 'Failed to save itemized quotation.' });
   } finally {

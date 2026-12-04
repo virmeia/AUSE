@@ -18,6 +18,8 @@ import {
   Flame,
   FileDown,
   RotateCcw,
+  Bookmark,
+  Check,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -30,6 +32,17 @@ const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:5000/a
   /\/api\/?$/,
   ''
 );
+
+const CANCELLABLE_STATUSES = ['Pending', 'Approved', 'Quoted', 'Quote Rejected'];
+
+const CANCEL_REASONS = [
+  'Found another technician',
+  'Repair cost is over budget',
+  'Issue resolved on its own',
+  'Schedule no longer works for me',
+  'Booked by mistake / duplicate request',
+  'Other',
+];
 
 const getApplianceVisual = (type = '') => {
   const t = type.toLowerCase();
@@ -58,43 +71,111 @@ const getProgressStage = (status) => {
   return 1;
 };
 
+const buildUnitKey = (type = '', model = '') =>
+  `${String(type).trim().toLowerCase()}::${String(model).trim().toLowerCase()}`;
+
 const CustomerDashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [requests, setRequests] = useState([]);
+  const [savedAppliances, setSavedAppliances] = useState([]);
+  const [savingUnitId, setSavingUnitId] = useState(null);
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [cancelTarget, setCancelTarget] = useState(null);
-  const [cancelReason, setCancelReason] = useState('');
+  const [selectedCancelReason, setSelectedCancelReason] = useState('');
+  const [otherCancelReason, setOtherCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
-  const fetchMyRequests = async () => {
+  const fetchMyRequests = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const { data } = await api.get('/requests/my-requests');
       setRequests(Array.isArray(data) ? data : []);
     } catch {
-      toast.error('Failed to load your repair requests.');
+      if (!silent) toast.error('Failed to load your repair requests.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
+    }
+  };
+
+  const fetchSavedAppliances = async () => {
+    try {
+      const { data } = await api.get('/appliances');
+      setSavedAppliances(Array.isArray(data) ? data : []);
+    } catch {
+      // Non-blocking
     }
   };
 
   useEffect(() => {
     fetchMyRequests();
+    fetchSavedAppliances();
+    const onFocus = () => fetchMyRequests({ silent: true });
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
-  const handleConfirmCancel = async () => {
+  useEffect(() => {
+    if (cancelTarget) return undefined;
+    const timer = setInterval(() => fetchMyRequests({ silent: true }), 20000);
+    return () => clearInterval(timer);
+  }, [cancelTarget]);
+
+  const savedUnitKeys = new Set(
+    savedAppliances.map((a) => buildUnitKey(a.appliance_type, a.brand_model))
+  );
+
+  const handleSaveUnitFromHistory = async (e, req) => {
+    e.stopPropagation();
+    if (savingUnitId) return;
+    setSavingUnitId(req.request_id);
+    try {
+      await api.post('/appliances', {
+        appliance_type: req.appliance_type,
+        brand_model: (req.brand_model || req.appliance_type).trim(),
+        serial_number: '',
+      });
+      toast.success(`${req.appliance_type} saved to My Appliances!`);
+      fetchSavedAppliances();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save appliance.');
+    } finally {
+      setSavingUnitId(null);
+    }
+  };
+
+  const openCancelModal = (e, req) => {
+    e.stopPropagation();
+    setCancelTarget(req);
+    setSelectedCancelReason('');
+    setOtherCancelReason('');
+  };
+
+  const handleConfirmCancel = async (e) => {
+    e.preventDefault();
     if (!cancelTarget) return;
+
+    const finalReason =
+      selectedCancelReason === 'Other'
+        ? otherCancelReason.trim()
+        : selectedCancelReason.trim();
+
+    if (!finalReason) {
+      return toast.error('Please select or enter a reason for cancellation.');
+    }
+
     setCancelling(true);
     try {
       await api.put(`/requests/${cancelTarget.request_id}/cancel`, {
-        reason: cancelReason.trim() || 'Cancelled by customer prior to review',
+        reason: finalReason,
       });
       toast.success('Repair request cancelled.');
       setCancelTarget(null);
-      setCancelReason('');
+      setSelectedCancelReason('');
+      setOtherCancelReason('');
       fetchMyRequests();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Could not cancel request.');
@@ -193,32 +274,58 @@ const CustomerDashboard = () => {
           </div>
         </div>
 
-        {/* Quote Approval Banner */}
-        {actionNeededCount > 0 && (
-          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-cyan-200 bg-cyan-50/80 px-5 py-4 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 text-white">
-                <FileText className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-sm font-extrabold text-slate-900">
-                  {actionNeededCount} quotation{actionNeededCount > 1 ? 's' : ''} ready for your
-                  approval
-                </p>
-                <p className="text-xs text-slate-600">
-                  Review the diagnosis and cost estimate so we can dispatch your technician.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFilterStatus('ACTION')}
-              className="self-start rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:opacity-95 sm:self-auto"
+{/* Quote Approval Banner */}
+        {actionNeededCount > 0 && (() => {
+          const quotedItems = requests.filter((r) => r.status === 'Quoted');
+          const handleReviewQuoteClick = () => {
+            if (quotedItems.length === 1) {
+              navigate(`/customer/requests/${quotedItems[0].request_id}`);
+            } else {
+              setFilterStatus('ACTION');
+            }
+          };
+
+          return (
+            <div
+              onClick={handleReviewQuoteClick}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleReviewQuoteClick();
+                }
+              }}
+              className="group flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-cyan-200 bg-cyan-50/80 px-5 py-4 transition hover:border-blue-300 hover:bg-cyan-50 hover:shadow-xs sm:flex-row sm:items-center"
             >
-              Review Quote
-            </button>
-          </div>
-        )}
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 text-white">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold text-slate-900 group-hover:text-blue-700">
+                    {actionNeededCount} quotation{actionNeededCount > 1 ? 's' : ''} ready for your
+                    approval
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    Review the diagnosis and cost estimate so we can dispatch your technician.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleReviewQuoteClick();
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 self-start rounded-xl bg-linear-to-br from-blue-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:opacity-95 active:scale-95 sm:self-auto"
+              >
+                Review Quote
+                <ArrowUpRight className="h-4 w-4" />
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Filter tabs + Search */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -461,14 +568,10 @@ const CustomerDashboard = () => {
                               </span>
                             )}
 
-                            {req.status === 'Pending' && (
+                            {CANCELLABLE_STATUSES.includes(req.status) && (
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setCancelTarget(req);
-                                  setCancelReason('');
-                                }}
+                                onClick={(e) => openCancelModal(e, req)}
                                 className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50"
                               >
                                 <XCircle className="h-3.5 w-3.5" />
@@ -510,6 +613,10 @@ const CustomerDashboard = () => {
                       req.warranty_expires_at &&
                       new Date(req.warranty_expires_at) >= new Date();
 
+                    const isSavedUnit =
+                      savedUnitKeys.has(buildUnitKey(req.appliance_type, req.brand_model)) ||
+                      savedUnitKeys.has(buildUnitKey(req.appliance_type, req.appliance_type));
+
                     return (
                       <div
                         key={req.request_id}
@@ -517,14 +624,38 @@ const CustomerDashboard = () => {
                         className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 transition hover:border-blue-200 hover:shadow-sm"
                       >
                         <div>
-                          {/* Icon + Status */}
+                          {/* Icon + Saved Unit Badge + Status */}
                           <div className="flex items-start justify-between gap-2">
                             <div
                               className={`flex h-11 w-11 items-center justify-center rounded-2xl ring-1 ${bg}`}
                             >
                               <Icon className="h-5 w-5" />
                             </div>
-                            <StatusBadge status={req.status} />
+
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {isSavedUnit ? (
+                                <span
+                                  title="Saved in My Appliances"
+                                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  Saved
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={savingUnitId === req.request_id}
+                                  onClick={(e) => handleSaveUnitFromHistory(e, req)}
+                                  title="Save unit to My Appliances for 1-click booking"
+                                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50"
+                                >
+                                  <Bookmark className="h-3 w-3" />
+                                  {savingUnitId === req.request_id ? 'Saving...' : 'Save Unit'}
+                                </button>
+                              )}
+
+                              <StatusBadge status={req.status} />
+                            </div>
                           </div>
 
                           {/* Title & Issue */}
@@ -562,41 +693,41 @@ const CustomerDashboard = () => {
                           </div>
 
                           <div className="flex items-center gap-2">
-                              {req.payment_id && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    downloadReceiptPdf(req.request_id).catch(() =>
-                                      toast.error('Failed to download receipt.')
-                                    );
-                                  }}
-                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-                                >
-                                  <FileDown className="h-3.5 w-3.5" />
-                                  Receipt
-                                </button>
-                              )}
-
+                            {req.payment_id && (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  navigate('/customer/new-request', {
-                                    state: {
-                                      prefillAppliance: {
-                                        appliance_type: req.appliance_type,
-                                        brand_model: req.brand_model,
-                                      },
-                                    },
-                                  });
+                                  downloadReceiptPdf(req.request_id).catch(() =>
+                                    toast.error('Failed to download receipt.')
+                                  );
                                 }}
-                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-1.5 text-xs font-bold text-slate-700 transition hover:border-cyan-300 hover:bg-cyan-50 hover:text-blue-700"
+                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                               >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                Book Again
+                                <FileDown className="h-3.5 w-3.5" />
+                                Receipt
                               </button>
-                            </div>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate('/customer/new-request', {
+                                  state: {
+                                    prefillAppliance: {
+                                      appliance_type: req.appliance_type,
+                                      brand_model: req.brand_model,
+                                    },
+                                  },
+                                });
+                              }}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-1.5 text-xs font-bold text-slate-700 transition hover:border-cyan-300 hover:bg-cyan-50 hover:text-blue-700"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              {req.status === 'Completed' ? 'Book Again' : 'Rebook'}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -608,15 +739,18 @@ const CustomerDashboard = () => {
         )}
       </div>
 
-      {/* Cancel Confirmation Modal */}
+      {/* Cancel Confirmation Modal (Required Reason Dropdown + Other Input) */}
       {cancelTarget && (
         <div
-          onClick={() => setCancelTarget(null)}
+          onClick={() => !cancelling && setCancelTarget(null)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
         >
-          <div
+          <form
+            onSubmit={handleConfirmCancel}
             onClick={(e) => e.stopPropagation()}
-            role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
@@ -627,42 +761,72 @@ const CustomerDashboard = () => {
                   Cancel {cancelTarget.appliance_type} Request?
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  You can always submit a new request later if needed.
+                  Please let us know why you are cancelling so our team can update your record.
                 </p>
               </div>
             </div>
 
-            <div className="mt-4">
-              <label className="mb-1 block text-sm font-semibold text-slate-700">
-                Reason (optional)
-              </label>
-              <input
-                type="text"
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                placeholder="e.g., Issue resolved on its own..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
-              />
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Reason for Cancellation <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  required
+                  value={selectedCancelReason}
+                  onChange={(e) => setSelectedCancelReason(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
+                >
+                  <option value="" disabled>
+                    -- Select a cancellation reason --
+                  </option>
+                  {CANCEL_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedCancelReason === 'Other' && (
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Please specify <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={otherCancelReason}
+                    onChange={(e) => setOtherCancelReason(e.target.value)}
+                    placeholder="Enter your reason for cancelling..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex justify-end gap-2.5">
               <button
                 type="button"
+                disabled={cancelling}
                 onClick={() => setCancelTarget(null)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
               >
                 Keep Request
               </button>
               <button
-                type="button"
-                disabled={cancelling}
-                onClick={handleConfirmCancel}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+                type="submit"
+                disabled={
+                  cancelling ||
+                  !selectedCancelReason ||
+                  (selectedCancelReason === 'Other' && !otherCancelReason.trim())
+                }
+                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50"
               >
                 {cancelling ? 'Cancelling...' : 'Yes, Cancel'}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </Layout>

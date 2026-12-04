@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Wrench,
   MapPin,
   Calendar,
+  CalendarClock,
   FileText,
   CheckCircle2,
   XCircle,
@@ -16,6 +17,7 @@ import {
   Star,
   UserCheck,
   AlertTriangle,
+  Lock,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
@@ -34,11 +36,41 @@ const PROGRESS_STEPS = [
   { key: 4, label: 'Repaired' },
 ];
 
+const CANCELLABLE_STATUSES = ['Pending', 'Approved', 'Quoted', 'Quote Rejected'];
+
+const CANCEL_REASONS = [
+  'Found another technician',
+  'Repair cost is over budget',
+  'Issue resolved on its own',
+  'Schedule no longer works for me',
+  'Booked by mistake / duplicate request',
+  'Other',
+];
+
+const TIME_SLOTS = [
+  { label: '8:00 AM - 10:00 AM', startHour: 8 },
+  { label: '10:00 AM - 12:00 PM', startHour: 10 },
+  { label: '1:00 PM - 3:00 PM', startHour: 13 },
+  { label: '3:00 PM - 5:00 PM', startHour: 15 },
+];
+
 const getStepIndex = (status) => {
   if (status === 'Completed') return 4;
   if (['Scheduled', 'In Progress'].includes(status)) return 3;
   if (['Quoted', 'Quote Approved', 'Approved'].includes(status)) return 2;
   return 1;
+};
+
+const parseWindowStartHours = (slot = '') => {
+  const firstPart = String(slot).split('-')[0]?.trim() || '';
+  const match = firstPart.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return { hours: 8, mins: 0 };
+  let hours = Number(match[1]);
+  const mins = Number(match[2]);
+  const period = match[3].toUpperCase();
+  if (period === 'PM' && hours !== 12) hours += 12;
+  if (period === 'AM' && hours === 12) hours = 0;
+  return { hours, mins };
 };
 
 const RequestDetails = () => {
@@ -55,25 +87,101 @@ const RequestDetails = () => {
 
   // In-app Modal states
   const [quoteModalDecision, setQuoteModalDecision] = useState(null);
+
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [selectedCancelReason, setSelectedCancelReason] = useState('');
+  const [otherCancelReason, setOtherCancelReason] = useState('');
+
+  const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
+  const [reschedDate, setReschedDate] = useState('');
+  const [reschedTime, setReschedTime] = useState(TIME_SLOTS[0].label);
+  const [reschedReason, setReschedReason] = useState('');
+  const [submittingReschedule, setSubmittingReschedule] = useState(false);
+
   const [warrantyModalOpen, setWarrantyModalOpen] = useState(false);
   const [warrantyReason, setWarrantyReason] = useState('');
   const [claimingWarranty, setClaimingWarranty] = useState(false);
 
-  const fetchDetails = async () => {
+  const anyModalOpen = Boolean(
+    quoteModalDecision || cancelModalOpen || rescheduleModalOpen || warrantyModalOpen
+  );
+
+  const fetchDetails = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const { data } = await api.get(`/requests/${id}`);
       setRequest(data);
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Could not load repair request details.');
+      if (!silent) {
+        toast.error(error.response?.data?.message || 'Could not load repair request details.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchDetails();
+    const onFocus = () => fetchDetails({ silent: true });
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [id]);
+
+  useEffect(() => {
+    if (anyModalOpen) return undefined;
+    const timer = setInterval(() => fetchDetails({ silent: true }), 20000);
+    return () => clearInterval(timer);
+  }, [id, anyModalOpen]);
+
+  const rescheduleStatus = useMemo(() => {
+    if (!request || request.status !== 'Scheduled' || !request.scheduled_date) {
+      return { visible: false, locked: false, cutoffHours: 12 };
+    }
+    const cutoffHours = Number(request.reschedule_cutoff_hours || 12);
+    const dateStr = String(request.scheduled_date).slice(0, 10);
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return { visible: true, locked: false, cutoffHours };
+
+    const { hours, mins } = parseWindowStartHours(request.scheduled_time);
+    const visitStart = new Date(y, m - 1, d, hours, mins, 0, 0);
+    const hoursLeft = (visitStart.getTime() - Date.now()) / (1000 * 60 * 60);
+
+    return {
+      visible: true,
+      locked: hoursLeft < cutoffHours,
+      cutoffHours,
+    };
+  }, [request]);
+
+  const openRescheduleModal = () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toLocaleDateString('en-CA');
+    setReschedDate(tomorrow);
+    setReschedTime(request?.scheduled_time || TIME_SLOTS[0].label);
+    setReschedReason('');
+    setRescheduleModalOpen(true);
+  };
+
+  const handleConfirmReschedule = async (e) => {
+    e.preventDefault();
+    if (!reschedDate || !reschedTime || !reschedReason.trim()) {
+      return toast.error('Please fill out the new date, time window, and reason.');
+    }
+    setSubmittingReschedule(true);
+    try {
+      const { data } = await api.put(`/requests/${id}/reschedule`, {
+        preferred_date: reschedDate,
+        preferred_time: reschedTime,
+        reason: reschedReason.trim(),
+      });
+      toast.success(data?.message || 'Reschedule request submitted!');
+      setRescheduleModalOpen(false);
+      fetchDetails();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to submit reschedule request.');
+    } finally {
+      setSubmittingReschedule(false);
+    }
+  };
 
   const handleConfirmQuoteDecision = async () => {
     if (!quoteModalDecision) return;
@@ -94,14 +202,26 @@ const RequestDetails = () => {
     }
   };
 
-  const handleConfirmCancel = async () => {
+  const handleConfirmCancel = async (e) => {
+    e.preventDefault();
+    const finalReason =
+      selectedCancelReason === 'Other'
+        ? otherCancelReason.trim()
+        : selectedCancelReason.trim();
+
+    if (!finalReason) {
+      return toast.error('Please select or enter a reason for cancellation.');
+    }
+
     setResponding(true);
     try {
       await api.put(`/requests/${id}/cancel`, {
-        reason: 'Cancelled by customer',
+        reason: finalReason,
       });
       toast.success('Repair request cancelled.');
       setCancelModalOpen(false);
+      setSelectedCancelReason('');
+      setOtherCancelReason('');
       fetchDetails();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Could not cancel request.');
@@ -191,8 +311,16 @@ const RequestDetails = () => {
     request.total_amount > 0 ? request.total_amount : request.estimated_cost || 0
   );
   const diagFee = Number(request.diagnostic_fee || 0);
+  const isCompleted = request.status === 'Completed';
   const isTerminated = ['Cancelled', 'Rejected', 'Quote Rejected'].includes(request.status);
   const currentStep = getStepIndex(request.status);
+  const canCancel = CANCELLABLE_STATUSES.includes(request.status);
+
+  const today = new Date().toLocaleDateString('en-CA');
+  const isSlotPastToday = (startHour) => {
+    if (reschedDate !== today) return false;
+    return new Date().getHours() >= startHour;
+  };
 
   return (
     <Layout>
@@ -220,11 +348,15 @@ const RequestDetails = () => {
 
             <div className="flex items-center gap-2.5">
               <StatusBadge status={request.status} />
-              {request.status === 'Pending' && (
+              {canCancel && (
                 <button
                   type="button"
                   disabled={responding}
-                  onClick={() => setCancelModalOpen(true)}
+                  onClick={() => {
+                    setSelectedCancelReason('');
+                    setOtherCancelReason('');
+                    setCancelModalOpen(true);
+                  }}
                   className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" />
@@ -241,7 +373,8 @@ const RequestDetails = () => {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {PROGRESS_STEPS.map((step) => {
                 const isDone = currentStep >= step.key;
-                const isCurrent = currentStep === step.key;
+                const isCurrent = !isCompleted && currentStep === step.key;
+                const showCheck = isCompleted ? isDone : isDone && !isCurrent;
                 return (
                   <div
                     key={step.key}
@@ -249,7 +382,7 @@ const RequestDetails = () => {
                       isCurrent
                         ? 'border-blue-200 bg-blue-50/70'
                         : isDone
-                          ? 'border-emerald-100 bg-emerald-50/40'
+                          ? 'border-emerald-200 bg-emerald-50/60'
                           : 'border-slate-100 bg-slate-50/50'
                     }`}
                   >
@@ -262,7 +395,7 @@ const RequestDetails = () => {
                             : 'bg-slate-200 text-slate-500'
                       }`}
                     >
-                      {isDone && !isCurrent ? '✓' : step.key}
+                      {showCheck ? '✓' : step.key}
                     </div>
                     <span
                       className={`text-xs font-bold ${
@@ -327,7 +460,7 @@ const RequestDetails = () => {
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
                 <Wrench className="h-4 w-4 text-blue-600" />
-                Appliance & Problem Details
+                Appliance &amp; Problem Details
               </div>
 
               <p className="text-sm leading-relaxed text-slate-700">
@@ -352,7 +485,7 @@ const RequestDetails = () => {
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900">
                 <FileText className="h-4 w-4 text-cyan-600" />
-                Technician Diagnosis & Quotation
+                Technician Diagnosis &amp; Quotation
               </div>
 
               {!request.diagnosis_notes && displayCost === 0 ? (
@@ -456,13 +589,13 @@ const RequestDetails = () => {
               )}
             </div>
 
-            {/* Post-Repair: 30-Day Service Warranty & Completion Proof (Placed in Left Column for Balance) */}
+            {/* Post-Repair: 30-Day Service Warranty & Completion Proof */}
             {request.status === 'Completed' && (
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                     <ShieldCheck className="h-4 w-4 text-blue-600" />
-                    30-Day Service Warranty & Completion Proof
+                    30-Day Service Warranty &amp; Completion Proof
                   </div>
 
                   {(() => {
@@ -553,7 +686,20 @@ const RequestDetails = () => {
           {/* RIGHT COLUMN (5 cols): Sticky Visit, Payment Summary & Verified Review */}
           <div className="space-y-6 lg:sticky lg:top-22 lg:col-span-5">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h3 className="mb-4 text-sm font-bold text-slate-900">Home-Service Visit</h3>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Home-Service Visit</h3>
+
+                {rescheduleStatus.visible && !rescheduleStatus.locked && (
+                  <button
+                    type="button"
+                    onClick={openRescheduleModal}
+                    className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    Request Reschedule
+                  </button>
+                )}
+              </div>
 
               <div className="space-y-4 text-sm">
                 <div>
@@ -562,17 +708,34 @@ const RequestDetails = () => {
                     Appointment Schedule
                   </span>
                   {request.scheduled_date ? (
-                    <div className="mt-1 rounded-xl bg-blue-50 p-3 text-blue-900">
-                      <p className="font-bold">{formatDate(request.scheduled_date)}</p>
-                      {request.scheduled_time && (
-                        <p className="text-xs text-cyan-700">{request.scheduled_time}</p>
+                    <div className="mt-1 space-y-2">
+                      <div className="rounded-xl bg-blue-50 p-3 text-blue-900">
+                        <p className="font-bold">{formatDate(request.scheduled_date)}</p>
+                        {request.scheduled_time && (
+                          <p className="text-xs text-cyan-700">{request.scheduled_time}</p>
+                        )}
+                      </div>
+
+                      {rescheduleStatus.visible && rescheduleStatus.locked && (
+                        <p className="flex items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600">
+                          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          <span>
+                            Within {rescheduleStatus.cutoffHours}-hour cutoff — online
+                            rescheduling is locked. Contact support for urgent schedule changes.
+                          </span>
+                        </p>
                       )}
                     </div>
                   ) : (
                     <p className="mt-1 text-xs text-slate-500">
                       Not scheduled yet
-                      {request.preferred_date
-                        ? ` (Preferred: ${formatDate(request.preferred_date)})`
+                      {request.preferred_date || request.preferred_time
+                        ? ` (Preferred: ${[
+                            request.preferred_date ? formatDate(request.preferred_date) : null,
+                            request.preferred_time,
+                          ]
+                            .filter(Boolean)
+                            .join(' • ')})`
                         : ''}
                     </p>
                   )}
@@ -819,13 +982,14 @@ const RequestDetails = () => {
         </div>
       )}
 
-      {/* 2. In-App Cancel Request Confirmation Modal */}
+      {/* 2. In-App Cancel Request Confirmation Modal (Required Reason Dropdown) */}
       {cancelModalOpen && (
         <div
-          onClick={() => setCancelModalOpen(false)}
+          onClick={() => !responding && setCancelModalOpen(false)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
         >
-          <div
+          <form
+            onSubmit={handleConfirmCancel}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
           >
@@ -838,34 +1002,178 @@ const RequestDetails = () => {
                   Cancel Service Request?
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Are you sure you want to cancel your <strong>{request.appliance_type}</strong>{' '}
-                  repair request? This action cannot be undone.
+                  Please select a reason for cancelling your <strong>{request.appliance_type}</strong>{' '}
+                  request. This action cannot be undone.
                 </p>
               </div>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Reason for Cancellation <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  required
+                  value={selectedCancelReason}
+                  onChange={(e) => setSelectedCancelReason(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
+                >
+                  <option value="" disabled>
+                    -- Select a cancellation reason --
+                  </option>
+                  {CANCEL_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedCancelReason === 'Other' && (
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Please specify <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={otherCancelReason}
+                    onChange={(e) => setOtherCancelReason(e.target.value)}
+                    placeholder="Enter your reason for cancelling..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex justify-end gap-2.5">
               <button
                 type="button"
+                disabled={responding}
                 onClick={() => setCancelModalOpen(false)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
               >
                 Keep Request
               </button>
               <button
-                type="button"
-                disabled={responding}
-                onClick={handleConfirmCancel}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60"
+                type="submit"
+                disabled={
+                  responding ||
+                  !selectedCancelReason ||
+                  (selectedCancelReason === 'Other' && !otherCancelReason.trim())
+                }
+                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
               >
                 {responding ? 'Cancelling...' : 'Yes, Cancel Request'}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
 
-      {/* 3. In-App Warranty Claim Modal */}
+      {/* 3. Customer Self-Reschedule Modal */}
+      {rescheduleModalOpen && (
+        <div
+          onClick={() => !submittingReschedule && setRescheduleModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
+        >
+          <form
+            onSubmit={handleConfirmReschedule}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+                <CalendarClock className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-950">
+                  Request Visit Reschedule
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Choose your new preferred date and arrival window. Our dispatcher will confirm
+                  your updated technician slot.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    New Preferred Date <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={today}
+                    value={reschedDate}
+                    onChange={(e) => setReschedDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Arrival Window <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    required
+                    value={reschedTime}
+                    onChange={(e) => setReschedTime(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                  >
+                    {TIME_SLOTS.map((slot) => {
+                      const disabled = isSlotPastToday(slot.startHour);
+                      return (
+                        <option key={slot.label} value={slot.label} disabled={disabled}>
+                          {slot.label}
+                          {disabled ? ' (Passed)' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Reason for Rescheduling <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows="2"
+                  required
+                  value={reschedReason}
+                  onChange={(e) => setReschedReason(e.target.value)}
+                  placeholder="e.g., No one will be home during the original morning slot..."
+                  className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
+                />
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={submittingReschedule}
+                onClick={() => setRescheduleModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingReschedule || !reschedReason.trim()}
+                className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+              >
+                {submittingReschedule ? 'Submitting...' : 'Submit Reschedule'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 4. In-App Warranty Claim Modal */}
       {warrantyModalOpen && (
         <div
           onClick={() => setWarrantyModalOpen(false)}

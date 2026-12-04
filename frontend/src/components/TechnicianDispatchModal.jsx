@@ -215,23 +215,24 @@ const TechnicianDispatchModal = ({
         <form onSubmit={handleAssign} className="mt-5 space-y-4">
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <label htmlFor="dispatch-tech" className="text-xs font-semibold text-slate-600">
                 Select Active Field Technician
               </label>
               <Link
                 to="/admin/technicians"
                 onClick={onClose}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline"
               >
                 Manage Technicians
                 <ExternalLink className="h-3 w-3" />
               </Link>
             </div>
             <select
+              id="dispatch-tech"
               required
               value={techId}
               onChange={(e) => setTechId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
             >
               <option value="">-- Choose Active Technician --</option>
               {technicians.map((t) => (
@@ -241,7 +242,7 @@ const TechnicianDispatchModal = ({
               ))}
             </select>
             {technicians.length === 0 && (
-              <p className="mt-1.5 text-[11px] text-amber-600">
+              <p className="mt-1.5 text-xs text-amber-600">
                 No active technicians found. Onboard or activate one on the{' '}
                 <Link to="/admin/technicians" onClick={onClose} className="font-bold underline">
                   Technicians page
@@ -253,29 +254,31 @@ const TechnicianDispatchModal = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <label htmlFor="dispatch-date" className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-slate-600">
                 <Calendar className="h-3.5 w-3.5 text-blue-600" />
                 Visit Date
               </label>
               <input
                 type="date"
+                id="dispatch-date"
                 required
                 min={today}
                 value={scheduledDate}
                 onChange={(e) => setScheduledDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <label htmlFor="dispatch-time" className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-slate-600">
                 <Clock className="h-3.5 w-3.5 text-blue-600" />
                 Arrival Window
               </label>
               <select
+                id="dispatch-time"
                 value={scheduledTime}
                 onChange={(e) => setScheduledTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
               >
                 {TIME_SLOTS.map((slot) => {
                   const disabled = isSlotPastToday(slot.startHour);
@@ -287,18 +290,24 @@ const TechnicianDispatchModal = ({
                   );
                 })}
               </select>
+              {scheduledDate === today && TIME_SLOTS.every((s) => isSlotPastToday(s.startHour)) && (
+                <p className="mt-1.5 text-xs text-amber-700">
+                  No arrival windows left today. Pick a later date.
+                </p>
+              )}
             </div>
           </div>
 
           {isReschedule && (
             <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <label htmlFor="dispatch-reason" className="mb-1.5 block text-xs font-semibold text-slate-600">
                 Reason for Rescheduling (Sent to Customer)
               </label>
               <select
+                id="dispatch-reason"
                 value={rescheduleReason}
                 onChange={(e) => setRescheduleReason(e.target.value)}
-                className="w-full rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500"
+                className="w-full rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
               >
                 {RESCHEDULE_REASONS.map((r) => (
                   <option key={r} value={r}>

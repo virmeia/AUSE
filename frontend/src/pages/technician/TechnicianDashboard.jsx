@@ -234,6 +234,8 @@ const TechnicianDashboard = () => {
               const totalCost = Number(job.payment_id ? job.total_amount : job.estimated_cost || 0);
               const isExpanded = !!expandedMap[job.request_id];
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.service_address || '')}`;
+              const futureVisit = isFutureDate(job.scheduled_date);
+              const canComplete = job.status === 'In Progress' && !futureVisit;
 
               return (
                 <div
@@ -383,35 +385,32 @@ const TechnicianDashboard = () => {
 
                   {/* Bottom Action Bar */}
                   <div className="mt-4 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-                    {(job.status === 'Scheduled' || job.status === 'Quote Approved') && (() => {
-                      const futureVisit = isFutureDate(job.scheduled_date);
-                      return (
-                        <button
-                          type="button"
-                          disabled={startingId === job.request_id || futureVisit}
-                          onClick={() => handleStartVisit(job.request_id)}
-                          title={
-                            futureVisit
-                              ? `Cannot start before scheduled date (${formatDate(job.scheduled_date)})`
-                              : 'Begin on-site repair'
-                          }
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                            futureVisit
-                              ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
-                              : 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs hover:opacity-95 disabled:opacity-60'
-                          }`}
-                        >
-                          {startingId === job.request_id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Play className="h-3.5 w-3.5" />
-                          )}
-                          {futureVisit
-                            ? `Scheduled for ${formatDate(job.scheduled_date)}`
-                            : 'Start Visit (In Progress)'}
-                        </button>
-                      );
-                    })()}
+                    {(job.status === 'Scheduled' || job.status === 'Quote Approved') && (
+                      <button
+                        type="button"
+                        disabled={startingId === job.request_id || futureVisit}
+                        onClick={() => handleStartVisit(job.request_id)}
+                        title={
+                          futureVisit
+                            ? `Cannot start before scheduled date (${formatDate(job.scheduled_date)})`
+                            : 'Begin on-site repair'
+                        }
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                          futureVisit
+                            ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
+                            : 'bg-linear-to-br from-blue-600 to-cyan-500 text-white shadow-xs hover:opacity-95 disabled:opacity-60'
+                        }`}
+                      >
+                        {startingId === job.request_id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                        {futureVisit
+                          ? `Scheduled for ${formatDate(job.scheduled_date)}`
+                          : 'Start Visit (In Progress)'}
+                      </button>
+                    )}
 
                     {job.status === 'In Progress' && (
                       <button
@@ -426,8 +425,20 @@ const TechnicianDashboard = () => {
 
                     <button
                       type="button"
+                      disabled={!canComplete}
                       onClick={() => setCompleteTarget(job)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                      title={
+                        futureVisit
+                          ? `Cannot complete before scheduled date (${formatDate(job.scheduled_date)})`
+                          : job.status !== 'In Progress'
+                            ? 'Click "Start Visit (In Progress)" first before completing'
+                            : 'Collect payment and capture customer sign-off'
+                      }
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                        !canComplete
+                          ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
+                          : 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
+                      }`}
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       Complete Visit &amp; Sign-Off

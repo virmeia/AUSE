@@ -2,17 +2,7 @@ const pool = require('../config/db');
 const logActivity = require('../utils/activityLogger');
 const { sendReceiptEmail } = require('../utils/mailer');
 const { streamServiceReportPdf } = require('../utils/receiptPdf');
-
-const createNotification = async (userId, requestId, title, message) => {
-  try {
-    await pool.query(
-      'INSERT INTO notifications (user_id, request_id, title, message) VALUES (?, ?, ?, ?)',
-      [userId, requestId, title, message]
-    );
-  } catch (err) {
-    console.error('Notification insert error:', err.message);
-  }
-};
+const { createNotification } = require('../utils/notificationHelper');
 
 // ==========================================
 // 1. IN-APP NOTIFICATIONS

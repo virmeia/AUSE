@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { History, Search, ShieldCheck, Loader2, Users, RotateCcw } from 'lucide-react';
+import { History, Search, ShieldCheck, Loader2, Users, RotateCcw, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import api from '../../api/axios';
@@ -31,12 +31,15 @@ const MODULES = [
   'Security',
 ];
 
+const PAGE_SIZE = 50;
+
 const ActivityLogs = () => {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [moduleFilter, setModuleFilter] = useState('ALL');
   const [roleFilter, setRoleFilter] = useState('ALL');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   useEffect(() => {
     const fetchLogs = async () => {
@@ -52,7 +55,13 @@ const ActivityLogs = () => {
     fetchLogs();
   }, []);
 
-  const filteredLogs = logs.filter((log) => {
+  // Back to the first page whenever the filters change
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [searchQuery, moduleFilter, roleFilter]);
+
+  const filteredLogs = logs
+    .filter((log) => {
     const matchesModule = moduleFilter === 'ALL' || log.system_module === moduleFilter;
     const matchesRole =
       roleFilter === 'ALL' ||
@@ -65,7 +74,10 @@ const ActivityLogs = () => {
       log.event_description?.toLowerCase().includes(term);
 
     return matchesModule && matchesRole && matchesSearch;
-  });
+  })
+    .sort((a, b) => new Date(b.logged_at) - new Date(a.logged_at)); // newest first
+
+  const visibleLogs = filteredLogs.slice(0, visibleCount);
 
   const hasFilters = searchQuery || moduleFilter !== 'ALL' || roleFilter !== 'ALL';
 
@@ -83,6 +95,7 @@ const ActivityLogs = () => {
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      second: '2-digit',
     });
   };
 
@@ -120,6 +133,7 @@ const ActivityLogs = () => {
                   key={mod}
                   type="button"
                   onClick={() => setModuleFilter(mod)}
+                  aria-pressed={isActive}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                     isActive
                       ? 'bg-blue-600 text-white shadow-xs'
@@ -128,7 +142,7 @@ const ActivityLogs = () => {
                 >
                   {mod === 'ALL' ? 'All Modules' : mod === 'Billing & Payments' ? 'Payments' : mod}
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                    className={`rounded-full px-1.5 py-0.5 text-xs ${
                       isActive ? 'bg-white/20 text-white' : 'bg-white text-slate-700'
                     }`}
                   >
@@ -148,13 +162,25 @@ const ActivityLogs = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by user, action, or description..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white"
+                aria-label="Search activity logs"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-8 text-xs text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
               <Users className="h-3.5 w-3.5 shrink-0 text-blue-600" />
               <select
+                aria-label="Filter by role"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
                 className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none"
@@ -190,9 +216,10 @@ const ActivityLogs = () => {
               No activity logs match your current filter.
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50/80 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold text-slate-500">
                   <tr>
                     <th className="px-4 py-3.5">Timestamp</th>
                     <th className="px-4 py-3.5">User / Role</th>
@@ -202,10 +229,15 @@ const ActivityLogs = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredLogs.map((log) => {
+                  {visibleLogs.map((log) => {
                     const roleKey = (log.actor_role || 'system').toLowerCase();
                     return (
-                      <tr key={log.audit_id} className="transition hover:bg-blue-50/30">
+                      <tr
+                        key={log.audit_id}
+                        className={`transition hover:bg-blue-50/30 ${
+                          log.system_module === 'Security' ? 'bg-rose-50/40' : ''
+                        }`}
+                      >
                         <td className="whitespace-nowrap px-4 py-3.5 text-slate-500">
                           <span className="inline-flex items-center gap-1.5">
                             <History className="h-3.5 w-3.5 text-slate-300" />
@@ -215,7 +247,7 @@ const ActivityLogs = () => {
                         <td className="px-4 py-3.5">
                           <span className="font-bold text-slate-950">{log.actor_name}</span>
                           <span
-                            className={`ml-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            className={`ml-1.5 rounded-md px-1.5 py-0.5 text-xs font-bold uppercase ${
                               ROLE_BADGE[roleKey] || 'bg-slate-100 text-slate-600'
                             }`}
                           >
@@ -224,7 +256,7 @@ const ActivityLogs = () => {
                         </td>
                         <td className="px-4 py-3.5">
                           <span
-                            className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                            className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                               MODULE_BADGE[log.system_module] ||
                               'border-slate-200 bg-slate-100 text-slate-700'
                             }`}
@@ -244,6 +276,21 @@ const ActivityLogs = () => {
                 </tbody>
               </table>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
+              <span>
+                Showing {visibleLogs.length} of {filteredLogs.length} events
+              </span>
+              {visibleCount < filteredLogs.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Show {Math.min(PAGE_SIZE, filteredLogs.length - visibleCount)} more
+                </button>
+              )}
+            </div>
+            </>
           )}
         </div>
       </div>

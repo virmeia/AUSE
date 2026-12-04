@@ -154,9 +154,14 @@ const Layout = ({ children }) => {
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
-  }, [isAdmin]);
+    const interval = setInterval(fetchNotifications, 8000);
+    const onFocus = () => fetchNotifications();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [isAdmin, location.pathname]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -331,8 +336,10 @@ const Layout = ({ children }) => {
       <div ref={notifRef} className="relative">
         <button
           onClick={() => {
-            setNotifOpen((prev) => !prev);
+            const nextOpen = !notifOpen;
+            setNotifOpen(nextOpen);
             setProfileOpen(false);
+            if (nextOpen) fetchNotifications();
           }}
           className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-2xs transition hover:border-blue-300 hover:text-blue-600"
           aria-label="Notifications"
