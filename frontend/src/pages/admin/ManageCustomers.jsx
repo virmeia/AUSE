@@ -302,14 +302,14 @@ const ManageCustomers = () => {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold text-slate-500">
                   <tr>
-                    <th className="px-4 py-3.5">Customer</th>
-                    <th className="px-4 py-3.5">Contact Information</th>
-                    <th className="px-4 py-3.5">Default Service Address</th>
-                    <th className="px-4 py-3.5">Requests</th>
-                    <th className="px-4 py-3.5 text-right">Total Paid</th>
-                    <th className="px-4 py-3.5">Status</th>
-                    <th className="px-4 py-3.5">Joined</th>
-                    <th className="px-4 py-3.5 text-right">Actions</th>
+                    <th className="px-3.5 py-3.5">Customer</th>
+                    <th className="px-3.5 py-3.5">Contact Information</th>
+                    <th className="px-3.5 py-3.5">Default Service Address</th>
+                    <th className="px-3 py-3.5">Requests</th>
+                    <th className="px-3.5 py-3.5 text-right">Total Paid</th>
+                    <th className="px-3.5 py-3.5">Status</th>
+                    <th className="px-3.5 py-3.5">Joined</th>
+                    <th className="px-3.5 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -324,25 +324,25 @@ const ManageCustomers = () => {
                           !isActive ? 'bg-slate-50/60 opacity-80' : ''
                         }`}
                       >
-                        <td className="px-4 py-4">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                        <td className="px-3.5 py-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
                             <span className="font-bold text-slate-950">
                               {cust.full_name}
                             </span>
                             {reqCount >= 2 && (
-                              <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                              <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
                                 Repeat
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="px-4 py-4 text-slate-600">
+                        <td className="px-3.5 py-3.5 whitespace-nowrap text-slate-600">
                           <p className="flex items-center gap-1.5">
                             <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                             <a
                               href={`mailto:${cust.email}`}
-                              className="break-all hover:text-blue-600 hover:underline"
+                              className="hover:text-blue-600 hover:underline"
                             >
                               {cust.email}
                             </a>
@@ -362,32 +362,32 @@ const ManageCustomers = () => {
                           </p>
                         </td>
 
-                        <td className="max-w-xs px-4 py-4 text-slate-600">
+                        <td className="max-w-52.5 px-3.5 py-3.5 text-slate-600">
                           <p className="flex items-start gap-1.5">
                             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span>
+                            <span className="line-clamp-2">
                               {cust.default_address || 'No default address saved'}
                             </span>
                           </p>
                         </td>
 
-                        <td className="px-4 py-4">
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 font-bold text-blue-700">
+                        <td className="px-3.5 py-3.5 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-1 font-bold text-blue-700">
                             <Wrench className="h-3 w-3" />
                             {reqCount}
                           </span>
                         </td>
 
-                        <td className="px-4 py-4 text-right font-bold text-emerald-600">
+                        <td className="px-3.5 py-3.5 whitespace-nowrap text-right font-bold text-emerald-600">
                           ₱
                           {Number(cust.total_spent || 0).toLocaleString('en-PH', {
                             minimumFractionDigits: 2,
                           })}
                         </td>
 
-                        <td className="px-4 py-4">
+                        <td className="px-3.5 py-3.5 whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold ${
                               isActive
                                 ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                                 : 'border-rose-200 bg-rose-50 text-rose-700'
@@ -397,19 +397,19 @@ const ManageCustomers = () => {
                           </span>
                         </td>
 
-                        <td className="px-4 py-4 whitespace-nowrap text-slate-500">
+                        <td className="px-3.5 py-3.5 whitespace-nowrap text-slate-500">
                           {formatDate(cust.created_at)}
                         </td>
 
-                        <td className="px-4 py-4">
+                        <td className="px-3.5 py-3.5 whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
                               onClick={() => openResetModal(cust)}
                               title="Reset customer password"
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100"
                             >
-                              <KeyRound className="h-3.5 w-3.5 text-blue-600" />
+                              <KeyRound className="h-3 w-3 text-blue-600" />
                               Reset Password
                             </button>
 
@@ -421,7 +421,7 @@ const ManageCustomers = () => {
                                   ? 'Deactivate customer account'
                                   : 'Reactivate customer account'
                               }
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
                                 isActive
                                   ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
                                   : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
@@ -429,12 +429,12 @@ const ManageCustomers = () => {
                             >
                               {isActive ? (
                                 <>
-                                  <UserX className="h-3.5 w-3.5" />
+                                  <UserX className="h-3 w-3" />
                                   Deactivate
                                 </>
                               ) : (
                                 <>
-                                  <UserCheck className="h-3.5 w-3.5" />
+                                  <UserCheck className="h-3 w-3" />
                                   Activate
                                 </>
                               )}
