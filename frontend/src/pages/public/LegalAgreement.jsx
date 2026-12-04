@@ -47,8 +47,8 @@ const SECTIONS = [
           <strong>Pending</strong>.
         </li>
         <li>
-          Once a quotation is approved and a technician visit is scheduled, please notify AUSE at
-          least four (4) hours before the appointed arrival window if you need to reschedule.
+          Once a quotation is approved and a technician visit is scheduled, online rescheduling is
+          available up to twelve (12) hours before the appointed arrival window.
         </li>
       </ul>
     ),

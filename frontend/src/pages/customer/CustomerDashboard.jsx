@@ -26,12 +26,7 @@ import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import StatusBadge from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
-import api, { downloadReceiptPdf } from '../../api/axios';
-
-const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(
-  /\/api\/?$/,
-  ''
-);
+import api, { downloadReceiptPdf, resolveMediaUrl } from '../../api/axios';
 
 const CANCELLABLE_STATUSES = ['Pending', 'Approved', 'Quoted', 'Quote Rejected'];
 
@@ -483,7 +478,7 @@ const CustomerDashboard = () => {
                           <div className="flex items-center gap-3.5">
                             {req.appliance_image ? (
                               <img
-                                src={`${BACKEND_ORIGIN}${req.appliance_image}`}
+                                src={resolveMediaUrl(req.appliance_image)}
                                 alt={req.appliance_type}
                                 className="h-12 w-12 shrink-0 rounded-2xl object-cover ring-1 ring-slate-200"
                               />

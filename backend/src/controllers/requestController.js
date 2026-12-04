@@ -3,6 +3,7 @@ const logActivity = require('../utils/activityLogger');
 const { sendUserEmailAsync } = require('../utils/mailer');
 const { streamReceiptPdf } = require('../utils/receiptPdf');
 const { createNotification } = require('../utils/notificationHelper');
+const { getUploadedImageUrl } = require('../middleware/uploadMiddleware');
 
 const RESCHEDULE_CUTOFF_HOURS = 12;
 
@@ -29,22 +30,21 @@ const parseTimeRange = (slot) => {
   return [start, end];
 };
 
-// Helper: Compute exact Date object for the start of a scheduled visit
+// Helper: Compute exact Date object for the start of a scheduled visit (Asia/Manila +08:00)
 const getVisitStartDateTime = (scheduledDate, scheduledTime) => {
   if (!scheduledDate) return null;
   const dateStr =
     scheduledDate instanceof Date
-      ? scheduledDate.toLocaleDateString('en-CA')
+      ? scheduledDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
       : String(scheduledDate).slice(0, 10);
 
-  const [y, m, d] = dateStr.split('-').map(Number);
-  if (!y || !m || !d) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
 
   const range = parseTimeRange(scheduledTime);
   const startMins = range ? range[0] : 8 * 60;
-  const hours = Math.floor(startMins / 60);
-  const mins = startMins % 60;
-  return new Date(y, m - 1, d, hours, mins, 0, 0);
+  const hours = String(Math.floor(startMins / 60)).padStart(2, '0');
+  const mins = String(startMins % 60).padStart(2, '0');
+  return new Date(`${dateStr}T${hours}:${mins}:00+08:00`);
 };
 
 // Helper: Check if a scheduled date + arrival window has already passed (Asia/Manila)
@@ -130,6 +130,7 @@ const createRequest = async (req, res) => {
     service_address,
     preferred_date,
     preferred_time,
+    existing_appliance_image,
   } = req.body;
 
   if (!appliance_type || !problem_description || !service_address || !preferred_date) {
@@ -138,7 +139,13 @@ const createRequest = async (req, res) => {
     });
   }
 
-  const appliance_image = req.file ? `/uploads/${req.file.filename}` : null;
+  const fallbackSavedImage =
+    typeof existing_appliance_image === 'string' &&
+    /^(https?:\/\/|\/uploads\/)/i.test(existing_appliance_image.trim())
+      ? existing_appliance_image.trim()
+      : null;
+
+  const appliance_image = getUploadedImageUrl(req.file) || fallbackSavedImage;
 
   try {
     const [result] = await pool.query(

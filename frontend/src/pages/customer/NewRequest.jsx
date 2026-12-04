@@ -14,7 +14,7 @@ import {
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import { useAuth } from '../../context/AuthContext';
-import api from '../../api/axios';
+import api, { resolveMediaUrl } from '../../api/axios';
 
 const FALLBACK_APPLIANCE_OPTIONS = [
   'Refrigerator',
@@ -87,6 +87,7 @@ const NewRequest = () => {
   const [preferredDate, setPreferredDate] = useState('');
   const [preferredTime, setPreferredTime] = useState('');
   const [imageFile, setImageFile] = useState(null);
+  const [savedImageUrl, setSavedImageUrl] = useState('');
   const [imagePreview, setImagePreview] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [savedAppliances, setSavedAppliances] = useState([]);
@@ -140,6 +141,18 @@ const NewRequest = () => {
       setApplianceType(selected);
       setCustomApplianceType(custom);
       setBrandModel(appliance.brand_model || '');
+
+      // Load saved appliance photo if user hasn't picked a custom file yet
+      if (appliance.appliance_image) {
+        setImageFile(null);
+        setSavedImageUrl(appliance.appliance_image);
+        setImagePreview(resolveMediaUrl(appliance.appliance_image));
+      } else {
+        setImageFile(null);
+        setSavedImageUrl('');
+        setImagePreview(null);
+      }
+
       if (showToast) {
         toast.success(`Loaded ${appliance.appliance_type} from My Appliances!`, {
           id: 'appliance-quick-fill',
@@ -165,7 +178,9 @@ const NewRequest = () => {
 
   useEffect(() => {
     return () => {
-      if (imagePreview) URL.revokeObjectURL(imagePreview);
+      if (imagePreview && imagePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(imagePreview);
+      }
     };
   }, [imagePreview]);
 
@@ -181,10 +196,16 @@ const NewRequest = () => {
   };
 
   const handleClearQuickFill = () => {
+    if (imagePreview && imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(imagePreview);
+    }
     setSelectedApplianceId('');
     setApplianceType('');
     setCustomApplianceType('');
     setBrandModel('');
+    setImageFile(null);
+    setSavedImageUrl('');
+    setImagePreview(null);
   };
 
   const handleFileChange = (e) => {
@@ -197,12 +218,20 @@ const NewRequest = () => {
       return;
     }
 
+    if (imagePreview && imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(imagePreview);
+    }
     setImageFile(file);
+    setSavedImageUrl('');
     setImagePreview(URL.createObjectURL(file));
   };
 
   const handleRemoveImage = () => {
+    if (imagePreview && imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(imagePreview);
+    }
     setImageFile(null);
+    setSavedImageUrl('');
     setImagePreview(null);
   };
 
@@ -241,6 +270,8 @@ const NewRequest = () => {
       formData.append('preferred_time', preferredTime);
       if (imageFile) {
         formData.append('appliance_image', imageFile);
+      } else if (savedImageUrl) {
+        formData.append('existing_appliance_image', savedImageUrl);
       }
 
       await api.post('/requests', formData, {
@@ -504,20 +535,39 @@ const NewRequest = () => {
                 />
               </label>
             ) : (
-              <div className="relative inline-block">
-                <img
-                  src={imagePreview}
-                  alt="Preview"
-                  className="max-h-48 rounded-xl border border-slate-200 object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={handleRemoveImage}
-                  className="mt-2 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 shadow-2xs hover:bg-rose-50"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Remove Photo
-                </button>
+              <div className="space-y-2">
+                <div className="relative inline-block">
+                  <img
+                    src={imagePreview}
+                    alt="Preview"
+                    className="max-h-48 rounded-xl border border-slate-200 object-cover"
+                  />
+                  {savedImageUrl && !imageFile && (
+                    <span className="mt-1.5 block text-[11px] font-semibold text-cyan-700">
+                      Loaded from your saved appliance profile
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-blue-600 shadow-2xs hover:bg-blue-50">
+                    <Upload className="h-3.5 w-3.5" />
+                    Replace Photo
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleRemoveImage}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 shadow-2xs hover:bg-rose-50"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Remove Photo
+                  </button>
+                </div>
               </div>
             )}
           </div>

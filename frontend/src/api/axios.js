@@ -35,6 +35,17 @@ api.interceptors.response.use(
   }
 );
 
+export const BACKEND_ORIGIN = (
+  import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+).replace(/\/api\/?$/, '');
+
+export const resolveMediaUrl = (pathOrUrl) => {
+  if (!pathOrUrl) return '';
+  if (/^(https?:|data:|blob:)/i.test(pathOrUrl)) return pathOrUrl;
+  const normalized = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`;
+  return `${BACKEND_ORIGIN}${normalized}`;
+};
+
 export const downloadReceiptPdf = async (requestId) => {
   const res = await api.get(`/requests/${requestId}/receipt`, {
     responseType: 'blob',

@@ -377,7 +377,7 @@ const updateProfile = async (req, res) => {
     );
 
     const [updated] = await pool.query(
-      'SELECT user_id, full_name, email, phone_number, default_address, role FROM users WHERE user_id = ?',
+      'SELECT user_id, full_name, email, phone_number, default_address, role, specialty FROM users WHERE user_id = ?',
       [req.user.user_id]
     );
 

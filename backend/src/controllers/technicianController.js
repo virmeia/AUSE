@@ -2,16 +2,19 @@ const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
 const logActivity = require('../utils/activityLogger');
 const { sendUserEmail } = require('../utils/mailer');
+const { createNotification } = require('../utils/notificationHelper');
+const { getUploadedImageUrl } = require('../middleware/uploadMiddleware');
 
-const createNotification = async (userId, requestId, title, message) => {
-  try {
-    await pool.query(
-      'INSERT INTO notifications (user_id, request_id, title, message) VALUES (?, ?, ?, ?)',
-      [userId, requestId, title, message]
-    );
-  } catch (err) {
-    console.error('Notification insert error:', err.message);
-  }
+const getManilaNow = () =>
+  new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+
+const getManilaTodayStr = () => {
+  const now = getManilaNow();
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-');
 };
 
 // @desc    Admin lists all technicians & active/completed job counts
@@ -88,16 +91,22 @@ const createTechnician = async (req, res) => {
   }
 };
 
-// @desc    Admin edits a technician's profile details (name, email, phone, specialty)
+// @desc    Admin edits a technician's profile details (and optionally resets password)
 // @route   PUT /api/admin/technicians/:id
 // @access  Private (Admin)
 const updateTechnician = async (req, res) => {
   try {
     const techId = req.params.id;
-    const { full_name, email, phone_number, specialty } = req.body;
+    const { full_name, email, phone_number, specialty, new_password, password } = req.body;
+    const rawNewPassword = (new_password || password || '').trim();
 
     if (!full_name || !email) {
       return res.status(400).json({ message: 'Full name and email are required.' });
+    }
+    if (rawNewPassword && rawNewPassword.length < 6) {
+      return res.status(400).json({
+        message: 'New password must be at least 6 characters.',
+      });
     }
 
     const [[tech]] = await pool.query(
@@ -119,27 +128,50 @@ const updateTechnician = async (req, res) => {
       });
     }
 
-    await pool.query(
-      `UPDATE users
-       SET full_name = ?, email = ?, phone_number = ?, specialty = ?
-       WHERE user_id = ? AND role = 'technician'`,
-      [
-        full_name.trim(),
-        normalizedEmail,
-        (phone_number || '').trim(),
-        specialty || 'General Appliances',
-        techId,
-      ]
-    );
+    if (rawNewPassword) {
+      const hashed = await bcrypt.hash(rawNewPassword, 10);
+      await pool.query(
+        `UPDATE users
+         SET full_name = ?, email = ?, phone_number = ?, specialty = ?, password_hash = ?
+         WHERE user_id = ? AND role = 'technician'`,
+        [
+          full_name.trim(),
+          normalizedEmail,
+          (phone_number || '').trim(),
+          specialty || 'General Appliances',
+          hashed,
+          techId,
+        ]
+      );
+    } else {
+      await pool.query(
+        `UPDATE users
+         SET full_name = ?, email = ?, phone_number = ?, specialty = ?
+         WHERE user_id = ? AND role = 'technician'`,
+        [
+          full_name.trim(),
+          normalizedEmail,
+          (phone_number || '').trim(),
+          specialty || 'General Appliances',
+          techId,
+        ]
+      );
+    }
 
     await logActivity(
       req.user.user_id,
-      'Technician Updated',
+      rawNewPassword ? 'Technician Updated & Password Reset' : 'Technician Updated',
       'Technicians',
-      `Updated profile details for technician ${full_name.trim()} (${specialty || 'General Appliances'}).`
+      rawNewPassword
+        ? `Updated profile details and reset password for technician ${full_name.trim()}.`
+        : `Updated profile details for technician ${full_name.trim()} (${specialty || 'General Appliances'}).`
     );
 
-    res.json({ message: 'Technician details updated successfully.' });
+    res.json({
+      message: rawNewPassword
+        ? 'Technician details updated and password reset successfully.'
+        : 'Technician details updated successfully.',
+    });
   } catch (err) {
     console.error('Update technician error:', err);
     res.status(500).json({ message: err.sqlMessage || 'Failed to update technician details.' });
@@ -238,15 +270,15 @@ const assignTechnician = async (req, res) => {
       return res.status(400).json({ message: 'Technician and scheduled date are required.' });
     }
 
-    // Validate date & time slot are not in the past
-    const now = new Date();
-    const todayLocal = now.toLocaleDateString('en-CA');
+    // Validate date & time slot are not in the past (Asia/Manila)
+    const nowManila = getManilaNow();
+    const todayLocal = getManilaTodayStr();
     if (scheduled_date < todayLocal) {
       return res.status(400).json({ message: 'Scheduled date cannot be in the past.' });
     }
     const requestedRange = parseTimeRange(timeSlot);
     if (scheduled_date === todayLocal && requestedRange) {
-      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+      const currentMinutes = nowManila.getHours() * 60 + nowManila.getMinutes();
       if (currentMinutes >= requestedRange[0]) {
         return res.status(400).json({
           message: `The ${timeSlot} arrival window has already passed for today. Please choose a later slot or future date.`,
@@ -468,7 +500,7 @@ const startJob = async (req, res) => {
       return res.status(404).json({ message: 'Assigned job not found.' });
     }
 
-    const todayLocal = new Date().toLocaleDateString('en-CA');
+    const todayLocal = getManilaTodayStr();
     if (ticket.sched_date && ticket.sched_date > todayLocal) {
       return res.status(400).json({
         message: `Cannot start visit before the scheduled date (${ticket.sched_date}).`,
@@ -515,7 +547,7 @@ const completeJob = async (req, res) => {
       payment_method,
       payment_reference,
     } = req.body;
-    const afterPhotoPath = req.file ? `/uploads/${req.file.filename}` : null;
+    const afterPhotoPath = getUploadedImageUrl(req.file);
 
     await conn.beginTransaction();
 
@@ -748,7 +780,7 @@ const submitFieldQuote = async (req, res) => {
       return res.status(400).json({ message: 'Add at least one labor or part item.' });
     }
 
-    const diagnosticPhotoPath = `/uploads/${req.file.filename}`;
+    const diagnosticPhotoPath = getUploadedImageUrl(req.file);
 
     await conn.beginTransaction();
 
@@ -776,15 +808,14 @@ const submitFieldQuote = async (req, res) => {
       totalCost += subtotal;
 
       await conn.query(
-        `INSERT INTO quotation_items (request_id, item_type, description, quantity, unit_price, subtotal)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO quotation_items (request_id, item_type, description, quantity, unit_price)
+         VALUES (?, ?, ?, ?, ?)`,
         [
           req.params.id,
           item.item_type === 'Part' ? 'Part' : 'Labor',
           (item.description || 'On-site service item').trim(),
           qty,
           unitPrice,
-          subtotal,
         ]
       );
     }

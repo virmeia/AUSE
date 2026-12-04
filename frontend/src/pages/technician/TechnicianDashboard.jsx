@@ -24,12 +24,7 @@ import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import StatusBadge from '../../components/StatusBadge';
 import { FieldReQuoteModal, CompleteVisitModal } from '../../components/TechnicianModals';
-import api from '../../api/axios';
-
-const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(
-  /\/api\/?$/,
-  ''
-);
+import api, { resolveMediaUrl } from '../../api/axios';
 
 const getApplianceVisual = (type = '') => {
   const t = String(type).toLowerCase();
@@ -367,13 +362,13 @@ const TechnicianDashboard = () => {
                               {job.appliance_image && (
                                 <div>
                                   <span className="text-xs font-semibold text-slate-500">Customer Uploaded Photo</span>
-                                  <img src={`${BACKEND_ORIGIN}${job.appliance_image}`} alt={job.appliance_type} className="mt-1.5 max-h-48 w-full rounded-xl border border-slate-200 object-cover" />
+                                  <img src={resolveMediaUrl(job.appliance_image)} alt={job.appliance_type} className="mt-1.5 max-h-48 w-full rounded-xl border border-slate-200 object-cover" />
                                 </div>
                               )}
                               {job.diagnostic_photo && (
                                 <div>
                                   <span className="text-xs font-semibold text-slate-500">On-Site Diagnostic Proof</span>
-                                  <img src={`${BACKEND_ORIGIN}${job.diagnostic_photo}`} alt="Diagnostic Proof" className="mt-1.5 max-h-48 w-full rounded-xl border border-slate-200 object-cover" />
+                                  <img src={resolveMediaUrl(job.diagnostic_photo)} alt="Diagnostic Proof" className="mt-1.5 max-h-48 w-full rounded-xl border border-slate-200 object-cover" />
                                 </div>
                               )}
                             </div>

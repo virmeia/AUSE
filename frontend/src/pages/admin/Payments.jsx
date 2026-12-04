@@ -15,13 +15,8 @@ import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import BillingPreferences from '../../components/BillingPreferences';
 import PaymentModal from '../../components/PaymentModal';
+import StatusBadge from '../../components/StatusBadge';
 import api, { downloadReceiptPdf } from '../../api/axios';
-
-const PAYMENT_BADGE = {
-  Paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  Partial: 'bg-amber-50 text-amber-700 border-amber-200',
-  Unpaid: 'bg-rose-50 text-rose-700 border-rose-200',
-};
 
 const formatPHP = (val) =>
   `₱${Number(val || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
@@ -153,7 +148,7 @@ const Payments = () => {
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">
-              Payments & Billing
+              Payments &amp; Billing
             </h1>
             <p className="mt-1 text-sm text-slate-500">
               {activeTab === 'ledger'
@@ -293,8 +288,8 @@ const Payments = () => {
                   <table className="w-full border-collapse text-left">
                     <thead>
                       <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-bold text-slate-500">
-                        <th className="px-4 py-3.5">Ticket & Date</th>
-                        <th className="px-4 py-3.5">Customer & Appliance</th>
+                        <th className="px-4 py-3.5">Ticket &amp; Date</th>
+                        <th className="px-4 py-3.5">Customer &amp; Appliance</th>
                         <th className="px-4 py-3.5 text-right">Total Bill</th>
                         <th className="px-4 py-3.5 text-right">Amount Paid</th>
                         <th className="px-4 py-3.5 text-right">Balance</th>
@@ -312,9 +307,9 @@ const Payments = () => {
                               {formatDate(pay.payment_date)}
                             </p>
                             {statusById[pay.request_id] && (
-                              <span className="mt-1 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">
-                                {statusById[pay.request_id]}
-                              </span>
+                              <div className="mt-1">
+                                <StatusBadge status={statusById[pay.request_id]} />
+                              </div>
                             )}
                           </td>
                           <td className="px-4 py-3.5">
@@ -339,13 +334,7 @@ const Payments = () => {
                             )}
                           </td>
                           <td className="px-4 py-3.5">
-                            <span
-                              className={`inline-flex rounded-lg border px-2.5 py-0.5 text-xs font-bold ${
-                                PAYMENT_BADGE[pay.payment_status] || 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              {pay.payment_status}
-                            </span>
+                            <StatusBadge status={pay.payment_status} />
                           </td>
                           <td className="px-4 py-3.5 text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">

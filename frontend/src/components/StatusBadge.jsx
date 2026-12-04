@@ -1,5 +1,3 @@
-import React from 'react';
-
 const STATUS_STYLES = {
   // Ticket Lifecycle Stages (Rounded-full pills with subtle distinct pastel hues & borders)
   Pending: 'bg-amber-50 text-amber-700 border-amber-200',

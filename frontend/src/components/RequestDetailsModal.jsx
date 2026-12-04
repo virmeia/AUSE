@@ -14,10 +14,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
-
-const API_BASE_ORIGIN = (
-  import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
-).replace(/\/api\/?$/, '');
+import { resolveMediaUrl } from '../api/axios';
 
 const formatPHP = (amount) =>
   new Intl.NumberFormat('en-PH', {
@@ -282,12 +279,12 @@ const RequestDetailsModal = ({ request, onClose }) => {
                       Customer Uploaded Unit Photo
                     </span>
                     <a
-                      href={`${API_BASE_ORIGIN}${request.appliance_image}`}
+                      href={resolveMediaUrl(request.appliance_image)}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <img
-                        src={`${API_BASE_ORIGIN}${request.appliance_image}`}
+                        src={resolveMediaUrl(request.appliance_image)}
                         alt="Uploaded appliance"
                         className="mt-1 max-h-48 w-full rounded-2xl border border-slate-100 object-cover transition hover:opacity-95"
                       />
@@ -301,12 +298,12 @@ const RequestDetailsModal = ({ request, onClose }) => {
                       Technician On-Site Proof Photo
                     </span>
                     <a
-                      href={`${API_BASE_ORIGIN}${request.diagnostic_photo}`}
+                      href={resolveMediaUrl(request.diagnostic_photo)}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <img
-                        src={`${API_BASE_ORIGIN}${request.diagnostic_photo}`}
+                        src={resolveMediaUrl(request.diagnostic_photo)}
                         alt="Diagnostic proof"
                         className="mt-1 max-h-48 w-full rounded-2xl border border-slate-100 object-cover transition hover:opacity-95"
                       />
@@ -320,12 +317,12 @@ const RequestDetailsModal = ({ request, onClose }) => {
                       Post-Repair Completion Photo
                     </span>
                     <a
-                      href={`${API_BASE_ORIGIN}${request.after_photo}`}
+                      href={resolveMediaUrl(request.after_photo)}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <img
-                        src={`${API_BASE_ORIGIN}${request.after_photo}`}
+                        src={resolveMediaUrl(request.after_photo)}
                         alt="After repair"
                         className="mt-1 max-h-48 w-full rounded-2xl border border-slate-100 object-cover transition hover:opacity-95"
                       />

@@ -16,6 +16,6 @@ router.put('/duty-status', protect, technicianOnly, toggleDutyStatus);
 router.put('/jobs/:id/start', protect, technicianOnly, startJob);
 router.put('/jobs/:id/complete', protect, technicianOnly, upload.single('after_photo'), completeJob);
 router.get('/history', protect, technicianOnly, getMyHistory);
-router.post('/jobs/:id/submit-quote', protect, technicianOnly, upload.array('quote_items'), submitFieldQuote);
+router.put('/jobs/:id/quote', protect, technicianOnly, upload.single('diagnostic_photo'), submitFieldQuote);
 
 module.exports = router;

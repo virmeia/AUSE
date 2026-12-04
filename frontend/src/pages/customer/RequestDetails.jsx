@@ -22,12 +22,7 @@ import {
 import toast from 'react-hot-toast';
 import Layout from '../../components/Layout';
 import StatusBadge from '../../components/StatusBadge';
-import api, { downloadReceiptPdf } from '../../api/axios';
-
-const BACKEND_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(
-  /\/api\/?$/,
-  ''
-);
+import api, { downloadReceiptPdf, resolveMediaUrl } from '../../api/axios';
 
 const PROGRESS_STEPS = [
   { key: 1, label: 'Request Submitted' },
@@ -473,7 +468,7 @@ const RequestDetails = () => {
                     Uploaded Photo
                   </p>
                   <img
-                    src={`${BACKEND_ORIGIN}${request.appliance_image}`}
+                    src={resolveMediaUrl(request.appliance_image)}
                     alt={request.appliance_type}
                     className="max-h-64 rounded-xl border border-slate-200 object-cover"
                   />
@@ -655,7 +650,7 @@ const RequestDetails = () => {
                                 After-Repair Photo
                               </p>
                               <img
-                                src={`${BACKEND_ORIGIN}${request.after_photo}`}
+                                src={resolveMediaUrl(request.after_photo)}
                                 alt="After repair"
                                 className="max-h-40 w-full rounded-xl border border-slate-200 object-cover"
                               />
