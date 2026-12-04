@@ -303,9 +303,9 @@ const loginUser = async (req, res) => {
 
     const user = rows[0];
 
-    if (user.role === 'technician' && Number(user.is_available) === 0) {
+    if (['technician', 'customer'].includes(user.role) && Number(user.is_available) === 0) {
       return res.status(403).json({
-        message: 'Your technician account is currently inactive. Contact the administrator.',
+        message: `Your ${user.role} account is currently inactive. Please contact the administrator.`,
       });
     }
 

@@ -254,7 +254,6 @@ const TechnicianDashboard = () => {
               const isExpanded = !!expandedMap[job.request_id];
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.service_address || '')}`;
               const futureVisit = isFutureDate(job.scheduled_date);
-              const canComplete = job.status === 'In Progress' && !futureVisit;
 
               return (
                 <div
@@ -409,7 +408,7 @@ const TechnicianDashboard = () => {
                     </div>
                   )}
 
-                  {/* Bottom Action Bar */}
+                  {/* Bottom Action Bar — Contextual per status so buttons stay clean */}
                   <div className="mt-4 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                     {['Scheduled', 'In Progress'].includes(job.status) && (
                       <button
@@ -453,36 +452,27 @@ const TechnicianDashboard = () => {
                     )}
 
                     {job.status === 'In Progress' && (
-                      <button
-                        type="button"
-                        onClick={() => setQuoteTarget(job)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-800 transition hover:bg-amber-100"
-                      >
-                        <ReceiptText className="h-3.5 w-3.5" />
-                        Revise Quote / Add Parts
-                      </button>
-                    )}
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setQuoteTarget(job)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-800 transition hover:bg-amber-100"
+                        >
+                          <ReceiptText className="h-3.5 w-3.5" />
+                          Revise Quote / Add Parts
+                        </button>
 
-                    <button
-                      type="button"
-                      disabled={!canComplete}
-                      onClick={() => setCompleteTarget(job)}
-                      title={
-                        futureVisit
-                          ? `Cannot complete before scheduled date (${formatDate(job.scheduled_date)})`
-                          : job.status !== 'In Progress'
-                            ? 'Click "Start Visit (In Progress)" first before completing'
-                            : 'Collect payment and capture customer sign-off'
-                      }
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                        !canComplete
-                          ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
-                          : 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
-                      }`}
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      Complete Visit &amp; Sign-Off
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => setCompleteTarget(job)}
+                          title="Collect payment and capture customer sign-off"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          Complete Visit &amp; Sign-Off
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );

@@ -7,6 +7,8 @@ const {
   getAllPayments,
   recordPayment,
   getAllCustomers,
+  toggleCustomerStatus,
+  resetCustomerPassword,
   getDashboardReports,
   getActivityLogs,
   exportReportsPdf,
@@ -31,6 +33,8 @@ router.put('/notifications/:id/read', protect, markNotificationRead);
 router.get('/payments', protect, adminOnly, getAllPayments);
 router.post('/payments', protect, adminOnly, recordPayment);
 router.get('/customers', protect, adminOnly, getAllCustomers);
+router.put('/customers/:id/status', protect, adminOnly, toggleCustomerStatus);
+router.put('/customers/:id/reset-password', protect, adminOnly, resetCustomerPassword);
 router.get('/reports', protect, adminOnly, getDashboardReports);
 router.get('/activity-logs', protect, adminOnly, getActivityLogs);
 router.get('/reports/pdf', protect, adminOnly, exportReportsPdf);

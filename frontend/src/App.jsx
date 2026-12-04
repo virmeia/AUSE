@@ -27,7 +27,7 @@ import TechnicianHistory from './pages/technician/TechnicianHistory';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import ExportReports from './pages/admin/ExportReports';
 import ManageRequests from './pages/admin/ManageRequests';
-import Customers from './pages/admin/Customers';
+import ManageCustomers from './pages/admin/ManageCustomers';
 import ManageTechnicians from './pages/admin/ManageTechnicians';
 import Payments from './pages/admin/Payments';
 import ManageInquiries from './pages/admin/ManageInquiries';
@@ -121,7 +121,7 @@ function App() {
             <Route path="/admin/payments" element={<Payments />} />
             <Route path="/admin/inquiries" element={<ManageInquiries />} />
             <Route path="/admin/technicians" element={<ManageTechnicians />} />
-            <Route path="/admin/customers" element={<Customers />} />
+            <Route path="/admin/customers" element={<ManageCustomers />} />
             <Route path="/admin/reports" element={<ExportReports />} />
             <Route path="/admin/activity-logs" element={<ActivityLogs />} />
             <Route path="/admin/developer-contract" element={<DeveloperContract />} />

@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const bcrypt = require('bcryptjs');
 const logActivity = require('../utils/activityLogger');
 const { sendReceiptEmail } = require('../utils/mailer');
 const { streamServiceReportPdf } = require('../utils/receiptPdf');
@@ -143,7 +144,8 @@ const recordPayment = async (req, res) => {
 const getAllCustomers = async (req, res) => {
   try {
     const [rows] = await pool.query(
-      `SELECT u.user_id, u.full_name, u.email, u.phone_number, u.default_address, u.created_at,
+      `SELECT u.user_id, u.full_name, u.email, u.phone_number, u.default_address,
+              COALESCE(u.is_available, 1) AS is_available, u.created_at,
               COUNT(DISTINCT r.request_id) AS total_requests,
               COALESCE(SUM(p.amount_paid), 0) AS total_spent
        FROM users u
@@ -156,6 +158,99 @@ const getAllCustomers = async (req, res) => {
     res.json(rows);
   } catch (error) {
     res.status(500).json({ message: 'Server error fetching customers.' });
+  }
+};
+
+// Idagdag pagkatapos ng getAllCustomers:
+const toggleCustomerStatus = async (req, res) => {
+  const customerId = req.params.id;
+  const nextStatus = Number(req.body.is_available) === 1 ? 1 : 0;
+
+  try {
+    const [[customer]] = await pool.query(
+      "SELECT user_id, full_name FROM users WHERE user_id = ? AND role = 'customer'",
+      [customerId]
+    );
+
+    if (!customer) {
+      return res.status(404).json({ message: 'Customer account not found.' });
+    }
+
+    if (nextStatus === 0) {
+      const [activeTickets] = await pool.query(
+        `SELECT request_id FROM repair_requests
+         WHERE customer_id = ? AND status IN ('Quoted', 'Quote Approved', 'Scheduled', 'In Progress')`,
+        [customerId]
+      );
+      if (activeTickets.length > 0) {
+        const list = activeTickets.map((t) => `#${t.request_id}`).join(', ');
+        return res.status(409).json({
+          message: `Cannot deactivate ${customer.full_name} while they have ongoing repair ticket(s): ${list}.`,
+        });
+      }
+    }
+
+    await pool.query('UPDATE users SET is_available = ? WHERE user_id = ?', [
+      nextStatus,
+      customerId,
+    ]);
+
+    await logActivity(
+      req.user.user_id,
+      nextStatus === 1 ? 'Customer Activated' : 'Customer Deactivated',
+      'Customers',
+      `${customer.full_name}'s account marked as ${nextStatus === 1 ? 'Active' : 'Inactive'}.`
+    );
+
+    res.json({
+      message: `${customer.full_name} is now ${nextStatus === 1 ? 'Active' : 'Inactive'}.`,
+      is_available: nextStatus,
+    });
+  } catch (error) {
+    console.error('Toggle customer status error:', error);
+    res.status(500).json({ message: 'Failed to update customer status.' });
+  }
+};
+
+const resetCustomerPassword = async (req, res) => {
+  const customerId = req.params.id;
+  const rawPassword = (req.body.new_password || '').trim();
+
+  if (!rawPassword || rawPassword.length < 6) {
+    return res.status(400).json({
+      message: 'New password must be at least 6 characters.',
+    });
+  }
+
+  try {
+    const [[customer]] = await pool.query(
+      "SELECT user_id, full_name FROM users WHERE user_id = ? AND role = 'customer'",
+      [customerId]
+    );
+
+    if (!customer) {
+      return res.status(404).json({ message: 'Customer account not found.' });
+    }
+
+    const hashed = await bcrypt.hash(rawPassword, 10);
+    await pool.query(
+      "UPDATE users SET password_hash = ? WHERE user_id = ? AND role = 'customer'",
+      [hashed, customerId]
+    );
+
+    await logActivity(
+      req.user.user_id,
+      'Customer Password Reset',
+      'Customers',
+      `Admin reset password for customer ${customer.full_name}.`
+    );
+
+    res.json({
+      message: `Password reset successfully for ${customer.full_name}.`,
+    });
+  } catch (error) {
+    console.error('Reset customer password error:', error);
+    res.status(500).json({ message: 'Failed to reset customer password.' });
   }
 };
 
@@ -404,6 +499,8 @@ module.exports = {
   getAllPayments,
   recordPayment,
   getAllCustomers,
+  toggleCustomerStatus,
+  resetCustomerPassword,
   getActivityLogs,
   getDashboardReports,
   exportReportsPdf,

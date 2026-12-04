@@ -24,6 +24,7 @@ const RESCHEDULE_REASONS = [
   'Weather / traffic delay',
   'Technician schedule adjustment',
   'Replacement part delivery pending',
+  'Others',
 ];
 
 const TechnicianDispatchModal = ({
@@ -45,7 +46,8 @@ const TechnicianDispatchModal = ({
   const [techId, setTechId] = useState(initialTechId);
   const [scheduledDate, setScheduledDate] = useState(initialDate);
   const [scheduledTime, setScheduledTime] = useState(initialTime);
-  const [rescheduleReason, setRescheduleReason] = useState(RESCHEDULE_REASONS[0]);
+  const [rescheduleReason, setRescheduleReason] = useState('');
+  const [customReason, setCustomReason] = useState('');
 
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -106,6 +108,9 @@ const TechnicianDispatchModal = ({
     currentSlotObj &&
     isSlotPastToday(currentSlotObj.startHour);
 
+  const finalRescheduleReason =
+    rescheduleReason === 'Others' ? customReason.trim() : rescheduleReason.trim();
+
   const handleAssign = async (e) => {
     e.preventDefault();
     setError('');
@@ -120,13 +125,22 @@ const TechnicianDispatchModal = ({
       return;
     }
 
+    if (isReschedule && !finalRescheduleReason) {
+      setError(
+        rescheduleReason === 'Others'
+          ? 'Please specify your reason for rescheduling.'
+          : 'Please select a reason for rescheduling.'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       await api.put(`/admin/requests/${request.request_id}/assign`, {
         technician_id: techId,
         scheduled_date: scheduledDate,
         scheduled_time: scheduledTime,
-        reschedule_reason: isReschedule ? rescheduleReason : undefined,
+        reschedule_reason: isReschedule ? finalRescheduleReason : undefined,
       });
       toast.success(
         isReschedule
@@ -234,7 +248,7 @@ const TechnicianDispatchModal = ({
               onChange={(e) => setTechId(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
             >
-              <option value="">-- Choose Active Technician --</option>
+              <option value="">Choose active technician</option>
               {technicians.map((t) => (
                 <option key={t.user_id} value={t.user_id}>
                   {t.full_name} ({t.specialty || 'General'}) — {t.active_jobs} active
@@ -299,22 +313,46 @@ const TechnicianDispatchModal = ({
           </div>
 
           {isReschedule && (
-            <div>
-              <label htmlFor="dispatch-reason" className="mb-1.5 block text-xs font-semibold text-slate-600">
-                Reason for Rescheduling (Sent to Customer)
-              </label>
-              <select
-                id="dispatch-reason"
-                value={rescheduleReason}
-                onChange={(e) => setRescheduleReason(e.target.value)}
-                className="w-full rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
-              >
-                {RESCHEDULE_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+            <div className="space-y-2.5">
+              <div>
+                <label htmlFor="dispatch-reason" className="mb-1.5 block text-xs font-semibold text-slate-600">
+                  Reason for Rescheduling (Sent to Customer)
+                </label>
+                <select
+                  id="dispatch-reason"
+                  required
+                  value={rescheduleReason}
+                  onChange={(e) => {
+                    setRescheduleReason(e.target.value);
+                    if (e.target.value !== 'Others') setCustomReason('');
+                  }}
+                  className="w-full rounded-xl border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                >
+                  <option value="">Select reason</option>
+                  {RESCHEDULE_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {rescheduleReason === 'Others' && (
+                <div>
+                  <label htmlFor="dispatch-custom-reason" className="mb-1.5 block text-xs font-semibold text-slate-600">
+                    Specify Reason
+                  </label>
+                  <input
+                    type="text"
+                    id="dispatch-custom-reason"
+                    required
+                    value={customReason}
+                    onChange={(e) => setCustomReason(e.target.value)}
+                    placeholder="Enter specific reason for rescheduling..."
+                    className="w-full rounded-xl border border-amber-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -328,7 +366,11 @@ const TechnicianDispatchModal = ({
             </button>
             <button
               type="submit"
-              disabled={saving || selectedSlotInvalidToday || (isReschedule && !hasRescheduleChanges)}
+              disabled={
+                saving ||
+                selectedSlotInvalidToday ||
+                (isReschedule && (!hasRescheduleChanges || !finalRescheduleReason))
+              }
               className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${
                 isReschedule
                   ? 'bg-amber-600 hover:bg-amber-700'
