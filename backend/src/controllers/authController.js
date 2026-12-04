@@ -169,14 +169,16 @@ const verifyEmail = async (req, res) => {
     await ensureVerificationTable();
 
     const [[record]] = await pool.query(
-      'SELECT * FROM email_verifications WHERE email = ?',
+      `SELECT *, (expires_at <= NOW()) AS is_expired
+       FROM email_verifications
+       WHERE email = ?`,
       [email]
     );
 
     if (!record) {
       return res.status(400).json({ message: 'Please request a verification code first.' });
     }
-    if (new Date(record.expires_at) < new Date()) {
+    if (Number(record.is_expired) === 1) {
       return res.status(400).json({ message: 'Code has expired. Please click Resend.' });
     }
     if (record.code !== code) {
