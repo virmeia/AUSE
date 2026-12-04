@@ -140,6 +140,26 @@ const TechnicianDashboard = () => {
     return d ? d > todayStr : false;
   };
 
+  const getWindowStartHour = (timeStr = '') => {
+    const match = String(timeStr).match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!match) return 0; // Default to start of day if no specific window
+    let hour = Number(match[1]);
+    const period = match[3].toUpperCase();
+    if (period === 'PM' && hour !== 12) hour += 12;
+    if (period === 'AM' && hour === 12) hour = 0;
+    return hour;
+  };
+
+  const isBeforeScheduledTime = (dateStr, timeStr) => {
+    const d = toLocalDateStr(dateStr);
+    if (!d) return false;
+    if (d > todayStr) return true; // Future date
+    if (d < todayStr) return false; // Past date
+    // Same date (Today): compare current hour against the arrival window's start hour
+    const startHour = getWindowStartHour(timeStr);
+    return new Date().getHours() < startHour;
+  };
+
   const formatDate = (dateStr) =>
     dateStr
       ? new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -254,6 +274,10 @@ const TechnicianDashboard = () => {
               const isExpanded = !!expandedMap[job.request_id];
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.service_address || '')}`;
               const futureVisit = isFutureDate(job.scheduled_date);
+              const notYetTimeForVisit = isBeforeScheduledTime(
+                job.scheduled_date,
+                job.scheduled_time
+              );
 
               return (
                 <div
@@ -408,9 +432,9 @@ const TechnicianDashboard = () => {
                     </div>
                   )}
 
-                  {/* Bottom Action Bar — Contextual per status so buttons stay clean */}
+                  {/* Bottom Action Bar — Contextual per status & schedule time */}
                   <div className="mt-4 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-                    {['Scheduled', 'In Progress'].includes(job.status) && !futureVisit && (
+                    {['Scheduled', 'In Progress'].includes(job.status) && !notYetTimeForVisit && (
                       <button
                         type="button"
                         onClick={() => {
