@@ -410,7 +410,7 @@ const TechnicianDashboard = () => {
 
                   {/* Bottom Action Bar — Contextual per status so buttons stay clean */}
                   <div className="mt-4 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-                    {['Scheduled', 'In Progress'].includes(job.status) && (
+                    {['Scheduled', 'In Progress'].includes(job.status) && !futureVisit && (
                       <button
                         type="button"
                         onClick={() => {
